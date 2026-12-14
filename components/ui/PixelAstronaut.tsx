@@ -42,7 +42,8 @@ export type AstronautPose =
   | "scan"
   | "cheer"
   | "snooze"
-  | "poke";
+  | "poke"
+  | "sick";
 
 export interface PixelAstronautProps {
   pose?: AstronautPose;
@@ -68,6 +69,7 @@ export const PixelAstronaut = memo(function PixelAstronaut({
   const isCheering = pose === "cheer";
   const isSnoozing = pose === "snooze";
   const isPoking = pose === "poke";
+  const isSick = pose === "sick";
 
   // ── Expressive Dynamic Blink & Gaze State ──────────────────────────
   const [isBlinking, setIsBlinking] = useState(false);
@@ -256,10 +258,10 @@ export const PixelAstronaut = memo(function PixelAstronaut({
           fill="#0D1527"
         />
 
-        {/* 7. PILOT WARM PEACH SKIN (#FDBA74) */}
+        {/* 7. PILOT WARM PEACH SKIN (#FDBA74) — shifts queasy lime when sick */}
         <path
           d="M10 9h12v2H10zM8 11h16v5H8zm1 5h14v2H9zm2 2h10v1H11z"
-          fill="#FDBA74"
+          fill={isSick ? "#BEF264" : "#FDBA74"}
         />
 
         {/* 8. PILOT FLOATING MIDNIGHT NAVY HAIR (#0F172A) */}
@@ -271,19 +273,21 @@ export const PixelAstronaut = memo(function PixelAstronaut({
         {/* 9. PILOT NEON LAVENDER HAIR HIGHLIGHTS (#C4B5FD) */}
         <path
           d="M13 5h2v1h-2zm4 0h2v1h-2zm-3 1h2v1h-2zm6 0h2v1h-2zm-5 2h2v1h-2z"
-          fill="#C4B5FD"
+          fill={isSick ? "#86EFAC" : "#C4B5FD"}
         />
 
-        {/* 10. ROSY CHEEK BLUSH (#FB7185) */}
+        {/* 10. ROSY CHEEK BLUSH (#FB7185) or PUFFY QUEASY CHEEKS */}
         <path
           d={
-            isPoking
+            isSick
+              ? "M7 14h4v2H7zm14 0h4v2h-4z"
+              : isPoking
               ? "M7 14h4v2H7zm14 0h4v2h-4z"
               : isWaving || isCheering
               ? "M8 15h3v2H8zm13 0h3v2h-3z"
               : "M8 15h2v1H8zm14 0h2v1h-2z"
           }
-          fill="#FB7185"
+          fill={isSick ? "#4ADE80" : "#FB7185"}
         />
 
         {/* 11. EXPRESSIVE ANIME EYES SUITE (Strict Absolute M... M... Coordinates) */}
@@ -298,6 +302,15 @@ export const PixelAstronaut = memo(function PixelAstronaut({
           <g fill="#090D16">
             <path d="M9 13h4v1H9zm10 0h4v1h-4z" />
             <path d="M10 12h2v1h-2zm10 0h2v1h-2z" />
+          </g>
+        ) : isSick ? (
+          /* Queasy Squeezed >_< Eyes + Cold Sweat Drops */
+          <g>
+            <path
+              d="M9 11h2v1H9zm2 1h2v1h-2zm-2 1h2v1H9zM21 11h2v1h-2zm-2 1h2v1h-2zm2 1h2v1h-2z"
+              fill="#090D16"
+            />
+            <path d="M23 7h1v2h-1zm1 1h1v2h-1zM8 8h1v2H8z" fill="#86EFAC" />
           </g>
         ) : isPoking ? (
           /* Squeezed tickle eyes */
@@ -450,7 +463,14 @@ export const PixelAstronaut = memo(function PixelAstronaut({
         )}
 
         {/* 12. EXPRESSIVE MOUTH */}
-        {isDragging ? (
+        {isSick ? (
+          /* Wide Comic Retch Mouth with Glowing Neon-Lime Surge */
+          <g>
+            <path d="M13 16h6v4h-6z" fill="#052E16" />
+            <path d="M14 17h4v3h-4z" fill="#4ADE80" />
+            <path d="M15 18h2v2h-2z" fill="#A3E635" />
+          </g>
+        ) : isDragging ? (
           /* Shocked Open 'O' Mouth */
           <g>
             <path d="M14 17h4v3h-4z" fill="#050811" />

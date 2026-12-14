@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useRef } from "react";
+import { usePortfolioStore } from "@/lib/store";
 
 interface RawPoint {
   x: number;
@@ -502,10 +503,14 @@ export function CyberCursor() {
     };
   }, []);
 
+  const isMinigameOpen = usePortfolioStore((s) => s.isMinigameOpen);
+
   return (
     <canvas
       ref={canvasRef}
-      className="pointer-events-none fixed inset-0 z-[100005] overflow-hidden select-none"
+      className={`pointer-events-none fixed inset-0 z-[100005] overflow-hidden select-none transition-opacity duration-150 ${
+        isMinigameOpen ? "opacity-0" : "opacity-100"
+      }`}
     />
   );
 }

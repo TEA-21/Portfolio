@@ -13,6 +13,8 @@ interface MascotSpeechBubbleProps {
   onDismiss: () => void;
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export function MascotSpeechBubble({
@@ -24,6 +26,8 @@ export function MascotSpeechBubble({
   onDismiss,
   onPointerEnter,
   onPointerLeave,
+  actionLabel,
+  onAction,
 }: MascotSpeechBubbleProps) {
   const [viewportWidth, setViewportWidth] = useState(1200);
 
@@ -116,6 +120,21 @@ export function MascotSpeechBubble({
         <p className="font-sans text-[12.5px] leading-[1.55] text-slate-100/95 font-normal">
           {dialogue.text}
         </p>
+
+        {/* Direct Action CTA (e.g. Play Arcade right from proactive invite) */}
+        {actionLabel && onAction && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onAction();
+            }}
+            className="mt-3 w-full py-1.5 px-3 rounded-lg bg-starlight-gold text-void-black font-mono text-xs font-bold hover:bg-amber-300 active:scale-[0.98] transition-all cursor-pointer minigame-cursor-native whitespace-nowrap"
+          >
+            {actionLabel}
+          </button>
+        )}
 
         {/* Quiet Footer Affordance */}
         <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-white/[0.06] font-mono text-[9.5px] tracking-[0.12em] uppercase">

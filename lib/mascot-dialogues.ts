@@ -927,9 +927,9 @@ export const SECTION_REACTIONS: Record<string, string> = {
 };
 
 export const MINIGAME_INVITES: string[] = [
-  "Cadet! Have you tested your reflexes in our retro arcade minigame yet? Launch it from my command menu!",
-  "Reflex training simulator online! Give our retro arcade minigame a spin—no pressure, cadet!",
-  "Sensors detect spare cycles! Jump into the arcade minigame and see what score you can put up.",
+  "Need a quick break? Hop into Starfall Overdrive and see how many enemy waves you can clear!",
+  "Starfighter thrusters are warmed up! Take Starfall Overdrive for a spin and chase a new high score.",
+  "Sensors detect spare cycles—ready to dodge bullet curtains and take down a sector boss?",
 ];
 
 

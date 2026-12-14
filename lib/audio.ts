@@ -1308,6 +1308,369 @@ export function playCartoonSlurpSound(): () => void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Starfall Overdrive Arcade Space Shooter Synthesizers
+// ---------------------------------------------------------------------------
+
+let lastBlasterTimestamp = 0;
+let lastGrazeTimestamp = 0;
+let lastHitTimestamp = 0;
+
+/**
+ * playBlasterShotSound()
+ * Snappy, non-fatiguing twin plasma bolt chirp with subtle harmonic lift per weapon tier.
+ */
+export function playBlasterShotSound(tier: number = 1): void {
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+  if (now - lastBlasterTimestamp < 62) return;
+  lastBlasterTimestamp = now;
+
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+
+    osc.type = tier >= 3 ? "sawtooth" : "triangle";
+    const startFreq = 780 + Math.min(tier, 4) * 90 + (Math.random() * 40 - 20);
+    osc.frequency.setValueAtTime(startFreq, t0);
+    osc.frequency.exponentialRampToValueAtTime(210, t0 + 0.068);
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(2400, t0);
+    filter.frequency.exponentialRampToValueAtTime(520, t0 + 0.068);
+
+    gain.gain.setValueAtTime(0.032, t0);
+    gain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.072);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(t0);
+    osc.stop(t0 + 0.076);
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * playPhaseDashSound()
+ * Crisp phase-shift blink whoosh with subtle crystalline shimmer.
+ */
+export function playPhaseDashSound(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(340, t0);
+    osc.frequency.exponentialRampToValueAtTime(1480, t0 + 0.14);
+
+    filter.type = "bandpass";
+    filter.Q.setValueAtTime(2.5, t0);
+    filter.frequency.setValueAtTime(900, t0);
+    filter.frequency.exponentialRampToValueAtTime(2600, t0 + 0.14);
+
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.linearRampToValueAtTime(0.075, t0 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.16);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(t0);
+    osc.stop(t0 + 0.17);
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * playGrazeTickSound()
+ * High-frequency crystal ping when narrowly dodging an enemy projectile.
+ */
+export function playGrazeTickSound(combo: number = 1): void {
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+  if (now - lastGrazeTimestamp < 55) return;
+  lastGrazeTimestamp = now;
+
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const pitchBoost = Math.min(combo, 12) * 35;
+
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(1560 + pitchBoost, t0);
+    osc.frequency.exponentialRampToValueAtTime(2200 + pitchBoost, t0 + 0.055);
+
+    gain.gain.setValueAtTime(0.03, t0);
+    gain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.06);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(t0);
+    osc.stop(t0 + 0.065);
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * playEnemyHitSound()
+ * Compact percussive armor tap on non-lethal hit.
+ */
+export function playEnemyHitSound(): void {
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+  if (now - lastHitTimestamp < 42) return;
+  lastHitTimestamp = now;
+
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(260, t0);
+    osc.frequency.exponentialRampToValueAtTime(110, t0 + 0.04);
+
+    gain.gain.setValueAtTime(0.035, t0);
+    gain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.045);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(t0);
+    osc.stop(t0 + 0.05);
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * playComboKillSound()
+ * Punchy low-end pop layered with a musical pentatonic chime scaling with combo.
+ */
+export function playComboKillSound(combo: number = 1, isElite: boolean = false): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    const t0 = ctx.currentTime;
+
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = isElite ? "sawtooth" : "triangle";
+    thump.frequency.setValueAtTime(isElite ? 190 : 155, t0);
+    thump.frequency.exponentialRampToValueAtTime(36, t0 + (isElite ? 0.24 : 0.14));
+    thumpGain.gain.setValueAtTime(isElite ? 0.085 : 0.06, t0);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0005, t0 + (isElite ? 0.26 : 0.15));
+    thump.connect(thumpGain);
+    thumpGain.connect(ctx.destination);
+    thump.start(t0);
+    thump.stop(t0 + (isElite ? 0.27 : 0.16));
+
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+    const note = scale[Math.min(Math.max(0, combo - 1), scale.length - 1)];
+    const chime = ctx.createOscillator();
+    const chimeGain = ctx.createGain();
+    chime.type = "sine";
+    chime.frequency.setValueAtTime(note, t0 + 0.015);
+    chimeGain.gain.setValueAtTime(0.032, t0 + 0.015);
+    chimeGain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.14);
+    chime.connect(chimeGain);
+    chimeGain.connect(ctx.destination);
+    chime.start(t0 + 0.015);
+    chime.stop(t0 + 0.15);
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * playHullDamageSound()
+ * Heavy impact crunch when taking hull damage or losing a shield.
+ */
+export function playHullDamageSound(absorbedByShield: boolean = false): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = absorbedByShield ? "triangle" : "sawtooth";
+    osc.frequency.setValueAtTime(absorbedByShield ? 420 : 185, t0);
+    osc.frequency.exponentialRampToValueAtTime(absorbedByShield ? 120 : 42, t0 + 0.24);
+
+    gain.gain.setValueAtTime(absorbedByShield ? 0.07 : 0.11, t0);
+    gain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.26);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.28);
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * playEmpNovaSound()
+ * Deep electromagnetic shockwave drop + shimmering radial sweep.
+ */
+export function playEmpNovaSound(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    const t0 = ctx.currentTime;
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.type = "sine";
+    osc1.frequency.setValueAtTime(160, t0);
+    osc1.frequency.exponentialRampToValueAtTime(38, t0 + 0.45);
+    gain1.gain.setValueAtTime(0.14, t0);
+    gain1.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.48);
+    osc1.connect(gain1);
+    gain1.connect(ctx.destination);
+    osc1.start(t0);
+    osc1.stop(t0 + 0.5);
+
+    const osc2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    osc2.type = "triangle";
+    osc2.frequency.setValueAtTime(320, t0);
+    osc2.frequency.exponentialRampToValueAtTime(1920, t0 + 0.32);
+    gain2.gain.setValueAtTime(0.06, t0);
+    gain2.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.36);
+    osc2.connect(gain2);
+    gain2.connect(ctx.destination);
+    osc2.start(t0);
+    osc2.stop(t0 + 0.38);
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * playBossWarningSound()
+ * Dramatic twin low-mid resonant alert pulses before a sector boss enters.
+ */
+export function playBossWarningSound(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    const t0 = ctx.currentTime;
+    [0, 0.36].forEach((offset) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(165, t0 + offset);
+      osc.frequency.linearRampToValueAtTime(240, t0 + offset + 0.14);
+      osc.frequency.linearRampToValueAtTime(135, t0 + offset + 0.28);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(700, t0 + offset);
+
+      gain.gain.setValueAtTime(0.001, t0 + offset);
+      gain.gain.linearRampToValueAtTime(0.075, t0 + offset + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0005, t0 + offset + 0.3);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0 + offset);
+      osc.stop(t0 + offset + 0.31);
+    });
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * playBossExplosionSound()
+ * Layered deep rumble + sparkling victory arpeggio on boss destruction.
+ */
+export function playBossExplosionSound(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    const t0 = ctx.currentTime;
+
+    const boom = ctx.createOscillator();
+    const boomGain = ctx.createGain();
+    boom.type = "sawtooth";
+    boom.frequency.setValueAtTime(125, t0);
+    boom.frequency.exponentialRampToValueAtTime(26, t0 + 0.65);
+    boomGain.gain.setValueAtTime(0.13, t0);
+    boomGain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.68);
+    boom.connect(boomGain);
+    boomGain.connect(ctx.destination);
+    boom.start(t0);
+    boom.stop(t0 + 0.7);
+
+    const bufLen = Math.floor(ctx.sampleRate * 0.48);
+    const buffer = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / bufLen);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1200, t0);
+    filter.frequency.exponentialRampToValueAtTime(140, t0 + 0.45);
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.11, t0);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.46);
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noise.start(t0);
+    noise.stop(t0 + 0.48);
+
+    const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    chord.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const st = t0 + 0.14 + idx * 0.065;
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, st);
+      gain.gain.setValueAtTime(0.055, st);
+      gain.gain.exponentialRampToValueAtTime(0.0005, st + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(st);
+      osc.stop(st + 0.3);
+    });
+  } catch {
+    // Ignore
+  }
+}
+
 
 
 

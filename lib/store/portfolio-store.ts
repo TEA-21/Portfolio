@@ -72,6 +72,12 @@ export interface PortfolioState {
 
   // --- Orbital Minigame ---
   isMinigameOpen: boolean;
+  lastMinigameResult: {
+    score: number;
+    wave: number;
+    maxCombo: number;
+    isNewRecord: boolean;
+  } | null;
 
   // --- Fly-Through Cutscene ---
   isFlythroughActive: boolean;
@@ -120,6 +126,14 @@ export interface PortfolioActions {
 
   // Minigame actions
   setMinigameOpen: (isOpen: boolean) => void;
+  setLastMinigameResult: (
+    result: {
+      score: number;
+      wave: number;
+      maxCombo: number;
+      isNewRecord: boolean;
+    } | null
+  ) => void;
 
   // Fly-through cutscene actions
   setFlythroughActive: (active: boolean) => void;
@@ -195,6 +209,7 @@ export const DEFAULT_PORTFOLIO_STATE: PortfolioState = {
   isSolarTourActive: false,
   activeTourProject: null,
   isMinigameOpen: false,
+  lastMinigameResult: null,
   isFlythroughActive: false,
   isAudioMuted: typeof window !== "undefined" ? localStorage.getItem("portfolio_audio_muted") === "true" : false,
 };
@@ -347,6 +362,7 @@ export function createPortfolioStore(
     // Minigame actions
     // -----------------------------------------------------------------------
     setMinigameOpen: (isOpen) => set({ isMinigameOpen: isOpen, isSolarTourActive: isOpen ? false : undefined }),
+    setLastMinigameResult: (result) => set({ lastMinigameResult: result }),
 
     // -----------------------------------------------------------------------
     // Fly-through cutscene actions

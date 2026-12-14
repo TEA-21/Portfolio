@@ -39,12 +39,14 @@ import {
   playRetroSpeechBlip,
   playWarpJumpSound,
   playRickMortyPortalSound,
+  playCartoonSlurpSound,
   playComedicEjectSound,
   playComedicRetchSound,
   stopCutsceneAudio,
   ensureAudioResumed,
 } from "@/lib/audio";
 import { MascotSpeechBubble } from "./MascotSpeechBubble";
+import { MinigameCutsceneStage, CutsceneStagePhase } from "./MinigameCutsceneStage";
 import {
   DialogueShuffleBag,
   DialogueItem,
@@ -169,18 +171,9 @@ export function FlyingMascotCompanion() {
   const setMinigameOpen = usePortfolioStore((s) => s.setMinigameOpen);
   const setFlythroughActive = usePortfolioStore((s) => s.setFlythroughActive);
 
-  // Phase 38 & 44: Cinematic Warp Cutscene Orchestration (Rick & Morty Portal Warp-In & Warp-Out)
-  type CutscenePhase =
-    | "none"
-    | "warp_in_loop"
-    | "warp_in_portal"
-    | "warp_out_portal"
-    | "warp_out_spew"
-    | "warp_out_puke"
-    | "warp_out_dizzy";
-
-  const [cutscenePhase, setCutscenePhase] = useState<CutscenePhase>("none");
-  const cutscenePhaseRef = useRef<CutscenePhase>("none");
+  // Cinematic Warp Cutscene Orchestration (Organic Portal Warp-In & Upgraded Puke Warp-Out)
+  const [cutscenePhase, setCutscenePhase] = useState<CutsceneStagePhase>("none");
+  const cutscenePhaseRef = useRef<CutsceneStagePhase>("none");
   const loopRafRef = useRef<number | null>(null);
   const [cutsceneQuip, setCutsceneQuip] = useState<string | null>(null);
   const [rickMortyPortalPos, setRickMortyPortalPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -2340,7 +2333,8 @@ export function FlyingMascotCompanion() {
 
       const wasEntering =
         cutscenePhaseRef.current === "warp_in_loop" ||
-        cutscenePhaseRef.current === "warp_in_portal";
+        cutscenePhaseRef.current === "warp_in_suction" ||
+        cutscenePhaseRef.current === "warp_in_flash";
 
       stopCutsceneAudio();
       document.body.style.overflow = "";
@@ -2355,6 +2349,8 @@ export function FlyingMascotCompanion() {
         spriteWrapperRef.current.style.transition = "";
         astronautRef.current.style.filter = "";
         astronautRef.current.style.opacity = "1";
+        astronautRef.current.style.transform = `translate3d(${posRef.current.x}px, ${posRef.current.y}px, 0px)`;
+        spriteWrapperRef.current.style.transform = "scale(1) rotate(0deg)";
       }
 
       updatePose("idle");
@@ -2364,7 +2360,7 @@ export function FlyingMascotCompanion() {
         setMinigameOpen(true);
       }
     },
-    [updatePose, setMinigameOpen]
+    [setMinigameOpen]
   );
 
   // Arm skip listener with 150ms buffer and capture window events
@@ -2407,29 +2403,37 @@ export function FlyingMascotCompanion() {
     };
   }, []);
 
-  // Phase 45: In-Place Loop-de-Loop & Rear Rick & Morty Portal Entry Cutscene
+  // Upgraded Warp-In: Eased Loop-de-Loop -> Organic Fluid Portal Suction -> Radial Warp Flash
   const startWarpInLoop = () => {
     ensureAudioResumed();
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) {
+      setMinigameOpen(true);
+      return;
+    }
+
     skipArmedRef.current = false;
     cutscenePhaseRef.current = "warp_in_loop";
     setCutscenePhase("warp_in_loop");
-    updatePose("spin");
+    updatePose("thrust");
 
-    const x0 = posRef.current.x;
-    const y0 = posRef.current.y;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const x0 = Math.max(70, Math.min(vw - 120, posRef.current.x));
+    const y0 = Math.max(90, Math.min(vh - 120, posRef.current.y));
     const dir =
-      flipXRef.current || velRef.current.vx < -0.2 || x0 > window.innerWidth * 0.7
+      flipXRef.current || velRef.current.vx < -0.2 || x0 > vw * 0.68
         ? -1
         : 1;
 
-    const isLoopDownward = y0 < 100;
-    const R = isLoopDownward
-      ? Math.min(55, Math.max(35, (window.innerHeight - y0 - 40) / 2))
-      : Math.min(55, Math.max(35, (y0 - 40) / 2));
+    const isLoopDownward = y0 < 150;
+    const R = Math.min(62, Math.max(40, (isLoopDownward ? vh - y0 - 70 : y0 - 70) / 2));
     const cy = isLoopDownward ? y0 + R : y0 - R;
 
-    const pX = Math.max(80, Math.min(window.innerWidth - 80, x0 - dir * 95));
-    const pY = Math.max(80, Math.min(window.innerHeight - 80, y0));
+    const pX = Math.max(96, Math.min(vw - 96, x0 - dir * 104));
+    const pY = Math.max(110, Math.min(vh - 110, y0 + 24));
     setRickMortyPortalPos({ x: pX, y: pY });
 
     playWarpJumpSound();
@@ -2437,20 +2441,21 @@ export function FlyingMascotCompanion() {
     if (astronautRef.current && spriteWrapperRef.current) {
       astronautRef.current.style.transition = "none";
       spriteWrapperRef.current.style.transition = "none";
+      astronautRef.current.style.opacity = "1";
     }
 
-    const duration = 1000;
+    const loopDuration = 720;
     const startTime = performance.now();
     let portalTriggered = false;
 
     const loopStep = (now: number) => {
       const elapsed = now - startTime;
-      const u = Math.min(1, Math.max(0, elapsed / duration));
+      const rawU = Math.min(1, Math.max(0, elapsed / loopDuration));
+      // Smooth ease-in-out loop cadence
+      const u = rawU < 0.5 ? 2 * rawU * rawU : 1 - Math.pow(-2 * rawU + 2, 2) / 2;
       const theta = 2 * Math.PI * u;
       const x = x0 + dir * R * Math.sin(theta);
-      const y = isLoopDownward
-        ? cy - R * Math.cos(theta)
-        : cy + R * Math.cos(theta);
+      const y = isLoopDownward ? cy - R * Math.cos(theta) : cy + R * Math.cos(theta);
 
       posRef.current = { x, y };
 
@@ -2459,37 +2464,65 @@ export function FlyingMascotCompanion() {
         spriteWrapperRef.current.style.transform = `scaleX(${dir}) rotate(${-dir * u * 360}deg)`;
       }
 
-      if (u >= 0.65 && !portalTriggered) {
+      if (rawU >= 0.58 && !portalTriggered) {
         portalTriggered = true;
-        cutscenePhaseRef.current = "warp_in_portal";
-        setCutscenePhase("warp_in_portal");
+        cutscenePhaseRef.current = "warp_in_suction";
+        setCutscenePhase("warp_in_suction");
+        updatePose("spin");
         playRickMortyPortalSound();
       }
 
-      if (u < 1) {
+      if (rawU < 1) {
         loopRafRef.current = requestAnimationFrame(loopStep);
       } else {
         loopRafRef.current = null;
-        if (astronautRef.current && spriteWrapperRef.current) {
-          astronautRef.current.style.transition =
-            "transform 350ms cubic-bezier(0.12, 0.8, 0.32, 1.15)";
-          astronautRef.current.style.transform = `translate3d(${pX}px, ${pY}px, 0px) scale(0)`;
-          spriteWrapperRef.current.style.transition =
-            "transform 350ms cubic-bezier(0.12, 0.8, 0.32, 1.15)";
-          spriteWrapperRef.current.style.transform = `scaleX(${dir}) scale(0) rotate(${-dir * 720}deg)`;
-        }
+        playCartoonSlurpSound();
 
-        cutsceneTimerRef.current = setTimeout(() => {
-          stopCutsceneAudio();
-          setMinigameOpen(true);
-          cutscenePhaseRef.current = "none";
-          setCutscenePhase("none");
-          updatePose("idle");
+        // Elastic spiral suction directly into the organic portal center
+        const suckStart = performance.now();
+        const suckDur = 400;
+        const startX = posRef.current.x;
+        const startY = posRef.current.y;
+        const destX = pX - 29;
+        const destY = pY - 29;
+
+        const suckStep = (suckNow: number) => {
+          const su = Math.min(1, (suckNow - suckStart) / suckDur);
+          const ease = su * su * (3 - 2 * su);
+          const curX = startX + (destX - startX) * ease;
+          const curY = startY + (destY - startY) * ease;
+          const stretchX = 1 + Math.sin(su * Math.PI) * 0.55;
+          const scale = Math.max(0.02, 1 - ease * 0.98);
+          posRef.current = { x: curX, y: curY };
+
           if (astronautRef.current && spriteWrapperRef.current) {
-            astronautRef.current.style.transition = "";
-            spriteWrapperRef.current.style.transition = "";
+            astronautRef.current.style.transform = `translate3d(${curX}px, ${curY}px, 0px)`;
+            spriteWrapperRef.current.style.transform = `scale(${scale * stretchX}, ${scale}) rotate(${-dir * (360 + su * 540)}deg)`;
           }
-        }, 350);
+
+          if (su < 1) {
+            loopRafRef.current = requestAnimationFrame(suckStep);
+          } else {
+            loopRafRef.current = null;
+            cutscenePhaseRef.current = "warp_in_flash";
+            setCutscenePhase("warp_in_flash");
+
+            cutsceneTimerRef.current = setTimeout(() => {
+              stopCutsceneAudio();
+              setMinigameOpen(true);
+              cutscenePhaseRef.current = "none";
+              setCutscenePhase("none");
+              updatePose("idle");
+              if (astronautRef.current && spriteWrapperRef.current) {
+                astronautRef.current.style.transition = "";
+                spriteWrapperRef.current.style.transition = "";
+                spriteWrapperRef.current.style.transform = "scale(1) rotate(0deg)";
+              }
+            }, 180);
+          }
+        };
+
+        loopRafRef.current = requestAnimationFrame(suckStep);
       }
     };
 
@@ -2514,8 +2547,15 @@ export function FlyingMascotCompanion() {
     startWarpInLoop();
   };
 
-  // 2. Warp-Out Cutscene: Rick & Morty Sideways Portal -> Horizontal High-Speed Spew -> Comedic Puke
+  // Upgraded Warp-Out: Organic Fluid Portal -> Ballistic Tumbling Eject -> Upgraded Comedic Puke Gag -> Recovery
   const handleMinigameExitCutscene = () => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) {
+      return;
+    }
+
     ensureAudioResumed();
     skipArmedRef.current = false;
     cutscenePhaseRef.current = "warp_out_portal";
@@ -2523,45 +2563,70 @@ export function FlyingMascotCompanion() {
     stopCutsceneAudio();
     playRickMortyPortalSound();
 
-    const pX = Math.min(180, window.innerWidth * 0.22);
-    const pY = Math.max(140, Math.min(window.innerHeight * 0.38, 360));
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    // Viewport-safe portal anchor so ejection + puke puddle never clip off-screen
+    const pX = Math.max(96, Math.min(200, vw * 0.18));
+    const pY = Math.max(150, Math.min(vh - 220, vh * 0.42));
     setRickMortyPortalPos({ x: pX, y: pY });
 
-    posRef.current = { x: pX, y: pY };
+    posRef.current = { x: pX - 29, y: pY - 29 };
     if (astronautRef.current && spriteWrapperRef.current) {
       astronautRef.current.style.transition = "none";
-      astronautRef.current.style.transform = `translate3d(${pX}px, ${pY}px, 0px) scale(0)`;
+      astronautRef.current.style.opacity = "1";
+      astronautRef.current.style.transform = `translate3d(${pX - 29}px, ${pY - 29}px, 0px)`;
       spriteWrapperRef.current.style.transition = "none";
-      spriteWrapperRef.current.style.transform = `scale(0) rotate(-720deg)`;
+      spriteWrapperRef.current.style.transform = "scale(0) rotate(-720deg)";
     }
 
     cutsceneTimerRef.current = setTimeout(() => {
-      startWarpOutSpew(pX, pY);
-    }, 380);
+      startWarpOutEject(pX, pY);
+    }, 320);
   };
 
-  const startWarpOutSpew = (pX: number, pY: number) => {
-    cutscenePhaseRef.current = "warp_out_spew";
-    setCutscenePhase("warp_out_spew");
+  const startWarpOutEject = (pX: number, pY: number) => {
+    cutscenePhaseRef.current = "warp_out_eject";
+    setCutscenePhase("warp_out_eject");
     playComedicEjectSound();
     updatePose("spin");
 
-    const targetX = Math.min(window.innerWidth - 180, pX + 440);
-    const targetY = pY + 30;
-    posRef.current = { x: targetX, y: targetY };
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const startX = pX - 29;
+    const startY = pY - 29;
+    const travel = Math.min(360, Math.max(150, vw * 0.32));
+    const targetX = Math.min(vw - 220, Math.max(120, startX + travel));
+    const targetY = Math.min(vh - 180, startY + 28);
 
-    if (astronautRef.current && spriteWrapperRef.current) {
-      astronautRef.current.style.transition =
-        "transform 650ms cubic-bezier(0.12, 0.8, 0.32, 1.15)";
-      spriteWrapperRef.current.style.transition =
-        "transform 650ms cubic-bezier(0.12, 0.8, 0.32, 1.15)";
-      astronautRef.current.style.transform = `translate3d(${targetX}px, ${targetY}px, 0px) scale(1)`;
-      spriteWrapperRef.current.style.transform = `scale(1) rotate(720deg)`;
-    }
+    const ejectStart = performance.now();
+    const ejectDur = 580;
 
-    cutsceneTimerRef.current = setTimeout(() => {
-      startWarpOutPuke(targetX, targetY);
-    }, 680);
+    const ejectStep = (now: number) => {
+      const u = Math.min(1, (now - ejectStart) / ejectDur);
+      // Fast launch with comical bouncy skid-brake deceleration
+      const easeOut = 1 - Math.pow(1 - u, 3);
+      const arcLift = -Math.sin(u * Math.PI) * 58;
+      const bounceSettle = u > 0.82 ? Math.sin(((u - 0.82) / 0.18) * Math.PI) * 10 : 0;
+      const curX = startX + (targetX - startX) * easeOut;
+      const curY = startY + (targetY - startY) * easeOut + arcLift - bounceSettle;
+      const scale = Math.min(1, u * 3.4);
+      const rot = -540 * (1 - easeOut) + 14;
+
+      posRef.current = { x: curX, y: curY };
+      if (astronautRef.current && spriteWrapperRef.current) {
+        astronautRef.current.style.transform = `translate3d(${curX}px, ${curY}px, 0px)`;
+        spriteWrapperRef.current.style.transform = `scale(${scale}) rotate(${rot}deg)`;
+      }
+
+      if (u < 1) {
+        loopRafRef.current = requestAnimationFrame(ejectStep);
+      } else {
+        loopRafRef.current = null;
+        startWarpOutPuke(targetX, targetY);
+      }
+    };
+
+    loopRafRef.current = requestAnimationFrame(ejectStep);
   };
 
   const startWarpOutPuke = (targetX: number, targetY: number) => {
@@ -2569,22 +2634,51 @@ export function FlyingMascotCompanion() {
     setCutscenePhase("warp_out_puke");
     stopCutsceneAudio();
     playComedicRetchSound();
-    updatePose("drag");
-    setCutsceneQuip(
-      "BLEAAARGH! 🤮 Ugh... dimensional turbulence is the worst. Never eating zero-G burritos before warping again..."
-    );
+    updatePose("sick");
+
+    // Pick a playful comedic quip (reacting to high score / record if played!)
+    const lastRun = storeApi.getState().lastMinigameResult;
+    const defaultQuips = [
+      "BLEAAARGH! Dimensional turbulence gets me every single time... no more zero-G burritos before warping.",
+      "URK—! Why do arcade wormholes always spin counter-clockwise?! Give me two seconds...",
+      "BLAAARGH! Note to self: recalibrate inertial dampeners BEFORE jumping back to the portfolio.",
+    ];
+    let chosenQuip = defaultQuips[Math.floor(Math.random() * defaultQuips.length)];
+    if (lastRun && lastRun.isNewRecord && lastRun.score > 0) {
+      chosenQuip = `BLEAAARGH! Worth it though—${lastRun.score.toLocaleString()} pts is a brand new record! Ugh, my visor...`;
+    } else if (lastRun && lastRun.wave >= 4) {
+      chosenQuip = `URK—! Made it to Wave ${lastRun.wave} (${lastRun.score.toLocaleString()} pts), barely survived the warp back!`;
+    }
+    setCutsceneQuip(chosenQuip);
+
+    posRef.current = { x: targetX, y: targetY };
+    if (astronautRef.current && spriteWrapperRef.current) {
+      astronautRef.current.style.transform = `translate3d(${targetX}px, ${targetY}px, 0px)`;
+      spriteWrapperRef.current.style.transform = "scale(1) rotate(12deg)";
+    }
+
+    cutsceneTimerRef.current = setTimeout(() => {
+      startWarpOutRecover(targetX, targetY);
+    }, 1850);
+  };
+
+  const startWarpOutRecover = (targetX: number, targetY: number) => {
+    cutscenePhaseRef.current = "warp_out_recover";
+    setCutscenePhase("warp_out_recover");
+    stopCutsceneAudio();
+    updatePose("wave");
 
     if (astronautRef.current && spriteWrapperRef.current) {
-      astronautRef.current.style.transition = "transform 250ms ease-out";
-      spriteWrapperRef.current.style.transition = "transform 250ms ease-out";
-      astronautRef.current.style.transform = `translate3d(${targetX}px, ${targetY}px, 0px) scale(1)`;
-      spriteWrapperRef.current.style.transform = `scale(1) rotate(14deg)`;
-      posRef.current = { x: targetX, y: targetY };
+      astronautRef.current.style.transition = "transform 280ms cubic-bezier(0.16, 1, 0.3, 1)";
+      spriteWrapperRef.current.style.transition = "transform 280ms cubic-bezier(0.16, 1, 0.3, 1)";
+      astronautRef.current.style.transform = `translate3d(${targetX}px, ${targetY - 8}px, 0px)`;
+      spriteWrapperRef.current.style.transform = "scale(1) rotate(0deg)";
+      posRef.current = { x: targetX, y: targetY - 8 };
     }
 
     cutsceneTimerRef.current = setTimeout(() => {
       completeWarpOut();
-    }, 1800);
+    }, 420);
   };
 
   const completeWarpOut = () => {
@@ -2598,6 +2692,7 @@ export function FlyingMascotCompanion() {
     if (astronautRef.current && spriteWrapperRef.current) {
       astronautRef.current.style.transition = "";
       spriteWrapperRef.current.style.transition = "";
+      spriteWrapperRef.current.style.transform = "scale(1) rotate(0deg)";
     }
   };
 
@@ -2653,246 +2748,14 @@ export function FlyingMascotCompanion() {
         </div>
       </div>
 
-      {/* ── Phase 38 & 44: Rick & Morty Sideways Fluid Portal (Warp Cutscenes) ─── */}
-      {(cutscenePhase.startsWith("warp_out") || cutscenePhase === "warp_in_portal") && (
-        <div
-          className="fixed pointer-events-none z-[99998] will-change-transform"
-          style={{
-            left: rickMortyPortalPos.x,
-            top: rickMortyPortalPos.y,
-            transform: "translate(-50%, -50%)",
-          }}
-        >
-          <div
-            className={`relative w-48 h-64 flex items-center justify-center ${
-              cutscenePhase === "warp_out_dizzy"
-                ? "animate-out zoom-out-0 duration-700 opacity-60"
-                : "animate-in zoom-in-0 duration-300"
-            }`}
-          >
-            {/* Outer Lime Green Fluid Nebula Aura */}
-            <div
-              className="absolute inset-0 rounded-full blur-2xl opacity-90 animate-pulse"
-              style={{
-                background:
-                  "radial-gradient(ellipse at center, rgba(74,222,128,0.7) 0%, rgba(163,230,53,0.5) 45%, rgba(34,197,94,0.3) 70%, transparent 100%)",
-              }}
-            />
-
-            {/* Fluid Dimensional Portal Vortex (Squishy Sideways Oval) */}
-            <svg
-              className="absolute inset-0 w-full h-full animate-spin"
-              style={{ animationDuration: "1.6s" }}
-              viewBox="0 0 160 220"
-            >
-              {/* Outer swirling fluid ring */}
-              <ellipse
-                cx="80"
-                cy="110"
-                rx="65"
-                ry="95"
-                fill="none"
-                stroke="url(#rmPortalGrad1)"
-                strokeWidth="9"
-                strokeDasharray="45 20 60 25"
-                strokeLinecap="round"
-                style={{ filter: "drop-shadow(0 0 18px rgba(74,222,128,0.95))" }}
-              />
-              {/* Inner fluid bubbling spiral */}
-              <ellipse
-                cx="80"
-                cy="110"
-                rx="48"
-                ry="72"
-                fill="none"
-                stroke="url(#rmPortalGrad2)"
-                strokeWidth="7"
-                strokeDasharray="30 20 40 15"
-                strokeLinecap="round"
-                style={{ filter: "drop-shadow(0 0 14px rgba(163,230,53,0.9))" }}
-              />
-              <defs>
-                <linearGradient id="rmPortalGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#4ade80" />
-                  <stop offset="50%" stopColor="#a3e635" />
-                  <stop offset="100%" stopColor="#22c55e" />
-                </linearGradient>
-                <linearGradient id="rmPortalGrad2" x1="100%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#86efac" />
-                  <stop offset="50%" stopColor="#4ade80" />
-                  <stop offset="100%" stopColor="#65a30d" />
-                </linearGradient>
-              </defs>
-            </svg>
-
-            {/* Dripping Green Spark Particles & Blobs */}
-            <div className="absolute inset-2 flex items-center justify-center">
-              <div className="w-20 h-32 rounded-full bg-emerald-950/90 border-2 border-lime-300 shadow-[0_0_25px_#4ade80,inset_0_0_15px_#a3e635] flex items-center justify-center overflow-hidden">
-                <div className="w-8 h-12 rounded-full bg-lime-300/80 blur-md animate-ping" />
-              </div>
-            </div>
-
-            {/* Portal Eject Fluid Flares */}
-            <div className="absolute -right-6 top-1/2 -translate-y-1/2 flex flex-col gap-3 pointer-events-none">
-              <span className="w-8 h-1.5 rounded-full bg-lime-400 blur-[1px] animate-pulse" />
-              <span className="w-12 h-2 rounded-full bg-emerald-300 blur-[1px] animate-pulse" />
-              <span className="w-6 h-1 rounded-full bg-lime-200 blur-[1px] animate-pulse" />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Cutscene Dialogue Quip Bubble ─── */}
-      {cutsceneQuip && (
-        <div
-          id="cutscene-dialogue-quip"
-          data-testid="cutscene-dialogue-quip"
-          className="fixed pointer-events-none z-[100004] will-change-transform animate-in zoom-in-75 duration-200"
-          style={{
-            left: Math.max(16, Math.min(window.innerWidth - 320, posRef.current.x - 70)),
-            top: Math.max(20, posRef.current.y - 75),
-          }}
-        >
-          <div
-            className="relative bg-slate-950/95 border-2 border-lime-400 text-lime-300 shadow-[0_0_20px_rgba(74,222,128,0.7)] font-mono text-[11px] font-bold px-3 py-1.5 rounded-xl flex items-center gap-2 max-w-[340px]"
-          >
-            <span className="text-base animate-bounce">
-              {cutscenePhase === "warp_out_puke" ? "🤮" : "💫"}
-            </span>
-            <span className="leading-tight">{cutsceneQuip}</span>
-          </div>
-        </div>
-      )}
-
-      {/* ── Phase 39: Comedic Portal Puke Droplets Spray & Splat Puddle ── */}
-      {cutscenePhase === "warp_out_puke" && (
-        <div
-          id="mascot-puke-spray"
-          data-testid="mascot-puke-spray"
-          className="fixed pointer-events-none z-[100002] will-change-transform"
-          style={{
-            left: posRef.current.x,
-            top: posRef.current.y,
-          }}
-        >
-          <style>{`
-            @keyframes pukeArc1 {
-              0% { transform: translate(32px, 22px) scale(0.3); opacity: 0; }
-              15% { opacity: 1; }
-              60% { transform: translate(58px, 38px) scale(1.1); opacity: 0.95; }
-              100% { transform: translate(84px, 66px) scale(0.8); opacity: 0.85; }
-            }
-            @keyframes pukeArc2 {
-              0% { transform: translate(30px, 24px) scale(0.3); opacity: 0; }
-              20% { opacity: 1; }
-              65% { transform: translate(50px, 32px) scale(1.2); opacity: 0.95; }
-              100% { transform: translate(72px, 68px) scale(0.9); opacity: 0.9; }
-            }
-            @keyframes pukeArc3 {
-              0% { transform: translate(34px, 20px) scale(0.2); opacity: 0; }
-              25% { opacity: 1; }
-              70% { transform: translate(66px, 42px) scale(1.0); opacity: 0.9; }
-              100% { transform: translate(96px, 64px) scale(0.7); opacity: 0.75; }
-            }
-            @keyframes pukePuddleExpand {
-              0% { transform: scale(0.2); opacity: 0; }
-              35% { transform: scale(1); opacity: 0.95; }
-              80% { transform: scale(1.1); opacity: 0.85; }
-              100% { transform: scale(1.15); opacity: 0; }
-            }
-            @keyframes pukeRipplePulse {
-              0% { transform: scale(0.5); opacity: 0.8; }
-              100% { transform: scale(1.6); opacity: 0; }
-            }
-            @keyframes queasyJitter {
-              0%, 100% { transform: rotate(14deg) translateY(0); }
-              25% { transform: rotate(8deg) translateY(-2px); }
-              50% { transform: rotate(18deg) translateY(3px); }
-              75% { transform: rotate(11deg) translateY(-1px); }
-            }
-          `}</style>
-
-          {/* Spray Droplets Stream */}
-          <div className="absolute inset-0 pointer-events-none">
-            {/* Droplet 1 (Large Neon Green) */}
-            <div
-              className="absolute w-3.5 h-3.5 rounded-full bg-[#4ade80] shadow-[0_0_8px_#4ade80]"
-              style={{ animation: "pukeArc1 0.45s ease-out infinite" }}
-            />
-            {/* Droplet 2 (Starlight Yellow Chunk) */}
-            <div
-              className="absolute w-2.5 h-2.5 rounded-sm bg-[#facc15] shadow-[0_0_6px_#facc15]"
-              style={{ animation: "pukeArc2 0.5s ease-out infinite 0.08s" }}
-            />
-            {/* Droplet 3 (Lime Green Particle) */}
-            <div
-              className="absolute w-3 h-3 rounded-full bg-[#a3e635] shadow-[0_0_8px_#a3e635]"
-              style={{ animation: "pukeArc3 0.48s ease-out infinite 0.15s" }}
-            />
-            {/* Droplet 4 (Small Neon Green) */}
-            <div
-              className="absolute w-2 h-2 rounded-full bg-[#4ade80]"
-              style={{ animation: "pukeArc1 0.42s ease-out infinite 0.22s" }}
-            />
-            {/* Droplet 5 (Small Yellow) */}
-            <div
-              className="absolute w-2 h-2 rounded-sm bg-[#facc15]"
-              style={{ animation: "pukeArc2 0.46s ease-out infinite 0.28s" }}
-            />
-            {/* Droplet 6 (Lime Blob) */}
-            <div
-              className="absolute w-4 h-2.5 rounded-full bg-[#86efac] shadow-[0_0_10px_#86efac]"
-              style={{ animation: "pukeArc3 0.52s ease-out infinite 0.1s" }}
-            />
-          </div>
-
-          {/* Ground Splat Puddle with Expanding Ripple */}
-          <div
-            className="absolute left-16 top-14 pointer-events-none"
-            style={{ animation: "pukePuddleExpand 1.7s ease-out forwards" }}
-          >
-            {/* Puddle Ripple Rings */}
-            <div
-              className="absolute -inset-2 rounded-full border border-lime-400/60"
-              style={{ animation: "pukeRipplePulse 0.8s ease-out infinite" }}
-            />
-            <div
-              className="absolute -inset-4 rounded-full border border-emerald-400/40"
-              style={{ animation: "pukeRipplePulse 0.8s ease-out infinite 0.35s" }}
-            />
-
-            {/* Main Splat Shape SVG */}
-            <svg width="56" height="32" viewBox="0 0 56 32" className="overflow-visible">
-              <path
-                d="M 8 18 C 12 10, 22 12, 28 8 C 36 6, 44 12, 48 18 C 52 24, 42 30, 32 28 C 22 30, 14 26, 8 18 Z"
-                fill="#4ade80"
-                style={{ filter: "drop-shadow(0 0 8px rgba(74,222,128,0.9))" }}
-              />
-              <path
-                d="M 16 18 C 20 13, 26 14, 30 11 C 36 10, 40 14, 42 18 C 44 22, 38 25, 32 24 C 24 25, 20 22, 16 18 Z"
-                fill="#a3e635"
-              />
-              <circle cx="24" cy="18" r="3.5" fill="#facc15" />
-              <circle cx="34" cy="16" r="2.5" fill="#facc15" />
-              <circle cx="14" cy="22" r="2" fill="#86efac" />
-              <circle cx="44" cy="22" r="2.5" fill="#4ade80" />
-            </svg>
-          </div>
-        </div>
-      )}
-
-      {/* ── Cutscene Fullscreen Capture & Skip Handler ─── */}
-      {cutscenePhase !== "none" && (
-        <div
-          className="fixed inset-0 z-[100001] cursor-pointer bg-transparent pointer-events-auto"
-          onClick={skipCutscene}
-          onTouchStart={skipCutscene}
-        >
-          <div className="absolute bottom-6 right-6 font-mono text-[11px] font-bold text-slate-300/90 bg-slate-900/90 border border-nebula-violet/50 shadow-[0_0_15px_rgba(139,92,246,0.4)] px-3 py-1.5 rounded-full backdrop-blur pointer-events-none select-none animate-pulse">
-            Click anywhere or press any key to skip ✕
-          </div>
-        </div>
-      )}
+      {/* ── Upgraded Canvas Cutscene Stage (Organic Fluid Portal + Physics Puke Gag) ─── */}
+      <MinigameCutsceneStage
+        phase={cutscenePhase}
+        portalPos={rickMortyPortalPos}
+        mascotPosRef={posRef}
+        quip={cutsceneQuip}
+        onSkip={skipCutscene}
+      />
 
       {/* ── Floating Astronaut Hitbox & HUD Controller ─────────── */}
       <div
@@ -2932,30 +2795,15 @@ export function FlyingMascotCompanion() {
           ref={spriteWrapperRef}
           className={`w-full h-full flex items-center justify-center will-change-transform origin-center ${
             isMascotWiggling ? "animate-bounce" : ""
-          }`}
+          } ${cutscenePhase === "warp_out_puke" ? "animate-aria-queasy" : ""}`}
           style={{
             filter:
               cutscenePhase === "warp_out_puke"
-                ? "hue-rotate(75deg) drop-shadow(0 0 10px rgba(74,222,128,0.9))"
-                : undefined,
-            animation:
-              cutscenePhase === "warp_out_puke"
-                ? "queasyJitter 0.35s ease-in-out infinite"
+                ? "drop-shadow(0 0 12px rgba(74,222,128,0.65))"
                 : undefined,
           }}
         >
           <PixelAstronaut pose={pose} cursorGaze={cursorGaze} size={58} />
-
-
-          {/* Dizzy Spiral / Stars Overlay */}
-          {cutscenePhase === "warp_out_dizzy" && (
-            <div
-              className="absolute -top-4 left-1/2 -translate-x-1/2 pointer-events-none z-20 flex items-center justify-center animate-spin"
-              style={{ animationDuration: "2s" }}
-            >
-              <span className="text-base select-none">💫</span>
-            </div>
-          )}
         </div>
 
         {/* ── Permanently Visible Tethered Calibrated MENU Chip ── */}
@@ -2991,6 +2839,16 @@ export function FlyingMascotCompanion() {
           mascotY={posRef.current.y}
           onCycle={handleCycleDialogue}
           onDismiss={handleDismissSpeech}
+          actionLabel={
+            activeDialogue?.id === "minigame_proactive_invite"
+              ? "Play Starfall Overdrive →"
+              : undefined
+          }
+          onAction={
+            activeDialogue?.id === "minigame_proactive_invite"
+              ? () => handleOpenMinigame()
+              : undefined
+          }
           onPointerEnter={() => { bubbleHoveredRef.current = true; }}
           onPointerLeave={() => {
             bubbleHoveredRef.current = false;
@@ -3142,7 +3000,7 @@ export function FlyingMascotCompanion() {
                 <Gamepad2 className="w-3.5 h-3.5 text-starlight-gold transition-colors" />
                 <span className="flex flex-col">
                   <span className="font-mono text-[11px] font-semibold tracking-wide">Mini Game</span>
-                  <span className="font-sans text-[10px] text-slate-400 leading-tight">Space arcade challenge</span>
+                  <span className="font-sans text-[10px] text-slate-400 leading-tight">Starfall Overdrive shooter</span>
                 </span>
               </span>
               <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-starlight-gold group-hover:translate-x-0.5 transition-all" />
