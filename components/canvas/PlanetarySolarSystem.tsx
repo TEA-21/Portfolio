@@ -42,11 +42,11 @@ export interface TopicSystemConfig {
 }
 
 export const TOPIC_SYSTEMS: TopicSystemConfig[] = [
-  { id: "ai-agentic",            name: "AI & ML",        colorHex: "#8b5cf6", orbitRadius: 7.6, orbitSpeed: 0.09, phase: 0,                   planetType: 0 },
-  { id: "systems-optimization",  name: "Systems",        colorHex: "#f43f5e", orbitRadius: 9.2, orbitSpeed: 0.09, phase: (2 * Math.PI) / 5, planetType: 1 },
-  { id: "fullstack-web",         name: "Web Platforms",  colorHex: "#fbbf24", orbitRadius: 8.0, orbitSpeed: 0.09, phase: (4 * Math.PI) / 5, planetType: 2, hasRing: true },
-  { id: "cybersecurity-privacy", name: "Zero-Trust",     colorHex: "#10b981", orbitRadius: 9.6, orbitSpeed: 0.09, phase: (6 * Math.PI) / 5, planetType: 3 },
-  { id: "computer-vision",       name: "Applied Vision", colorHex: "#6366f1", orbitRadius: 8.6, orbitSpeed: 0.09, phase: (8 * Math.PI) / 5, planetType: 4, hasRing: true },
+  { id: "ai-agentic",            name: "AI & ML",        colorHex: "#8b5cf6", orbitRadius: 9.6,  orbitSpeed: 0.09, phase: 0,                   planetType: 0 },
+  { id: "systems-optimization",  name: "Systems",        colorHex: "#f43f5e", orbitRadius: 12.6, orbitSpeed: 0.09, phase: (2 * Math.PI) / 5, planetType: 1 },
+  { id: "fullstack-web",         name: "Web Platforms",  colorHex: "#fbbf24", orbitRadius: 10.6, orbitSpeed: 0.09, phase: (4 * Math.PI) / 5, planetType: 2, hasRing: true },
+  { id: "cybersecurity-privacy", name: "Zero-Trust",     colorHex: "#10b981", orbitRadius: 13.6, orbitSpeed: 0.09, phase: (6 * Math.PI) / 5, planetType: 3 },
+  { id: "computer-vision",       name: "Applied Vision", colorHex: "#6366f1", orbitRadius: 11.6, orbitSpeed: 0.09, phase: (8 * Math.PI) / 5, planetType: 4, hasRing: true },
 ];
 
 export interface ProjectMoonConfig {
@@ -63,26 +63,26 @@ export interface ProjectMoonConfig {
 
 export const PROJECT_MOONS: ProjectMoonConfig[] = [
   // AI & ML (Parent: ai-agentic, Color: Nebula Violet)
-  { id: "teachercopilot",    name: "TeacherCopilot",        parentHubId: "ai-agentic",            orbitRadius: 1.4, orbitSpeed: 0.65, inclination: 0.15, phase: 0.2, iconBadge: "AI", miniTags: ["Next.js", "GPT"] },
-  { id: "parleylab",         name: "ParleyLab",             parentHubId: "ai-agentic",            orbitRadius: 1.9, orbitSpeed: 0.50, inclination: -0.15, phase: 2.3, iconBadge: "RL", miniTags: ["PPO", "FastAPI"] },
-  { id: "local-llm",         name: "Colibri MoE",           parentHubId: "ai-agentic",            orbitRadius: 2.4, orbitSpeed: 0.38, inclination: 0.20, phase: 4.4, iconBadge: "C++", miniTags: ["Qwen27B", "NVMe"] },
+  { id: "teachercopilot",    name: "TeacherCopilot",        parentHubId: "ai-agentic",            orbitRadius: 2.15, orbitSpeed: 0.65, inclination: 0.15, phase: 0.2, iconBadge: "AI", miniTags: ["Next.js", "GPT"] },
+  { id: "parleylab",         name: "ParleyLab",             parentHubId: "ai-agentic",            orbitRadius: 2.95, orbitSpeed: 0.50, inclination: -0.15, phase: 2.3, iconBadge: "RL", miniTags: ["PPO", "FastAPI"] },
+  { id: "local-llm",         name: "Colibri MoE",           parentHubId: "ai-agentic",            orbitRadius: 3.75, orbitSpeed: 0.38, inclination: 0.20, phase: 4.4, iconBadge: "C++", miniTags: ["Qwen27B", "NVMe"] },
 
   // Systems (Parent: systems-optimization, Color: Cosmic Crimson)
-  { id: "shadowos",          name: "ShadowOS",              parentHubId: "systems-optimization",  orbitRadius: 1.5, orbitSpeed: 0.60, inclination: 0.22, phase: 0.5, iconBadge: "RS", miniTags: ["MicroVM", "MCP"] },
-  { id: "projectparrot",     name: "Project Parrot",        parentHubId: "systems-optimization",  orbitRadius: 2.1, orbitSpeed: 0.42, inclination: -0.20, phase: 3.5, iconBadge: "C", miniTags: ["ESP32", "SLM"] },
+  { id: "shadowos",          name: "ShadowOS",              parentHubId: "systems-optimization",  orbitRadius: 2.35, orbitSpeed: 0.60, inclination: 0.22, phase: 0.5, iconBadge: "RS", miniTags: ["MicroVM", "MCP"] },
+  { id: "projectparrot",     name: "Project Parrot",        parentHubId: "systems-optimization",  orbitRadius: 3.35, orbitSpeed: 0.42, inclination: -0.20, phase: 3.5, iconBadge: "C", miniTags: ["ESP32", "SLM"] },
 
   // Web Platforms (Parent: fullstack-web, Color: Starlight Gold)
-  { id: "mpmc-project",      name: "Edge-AI Smart Parking", parentHubId: "fullstack-web",         orbitRadius: 1.5, orbitSpeed: 0.58, inclination: 0.14, phase: 1.5, iconBadge: "PY", miniTags: ["YOLOv8", "Li-Fi"] },
-  { id: "aela-security",     name: "AELA Cloud Security",   parentHubId: "fullstack-web",         orbitRadius: 2.1, orbitSpeed: 0.44, inclination: -0.18, phase: 4.0, iconBadge: "AWS", miniTags: ["IAM JIT", "LSTM"] },
+  { id: "mpmc-project",      name: "Edge-AI Smart Parking", parentHubId: "fullstack-web",         orbitRadius: 2.35, orbitSpeed: 0.58, inclination: 0.14, phase: 1.5, iconBadge: "PY", miniTags: ["YOLOv8", "Li-Fi"] },
+  { id: "aela-security",     name: "AELA Cloud Security",   parentHubId: "fullstack-web",         orbitRadius: 3.35, orbitSpeed: 0.44, inclination: -0.18, phase: 4.0, iconBadge: "AWS", miniTags: ["IAM JIT", "LSTM"] },
 
   // Security (Parent: cybersecurity-privacy, Color: Celestial Emerald)
-  { id: "civicguard",        name: "CivicGuard",            parentHubId: "cybersecurity-privacy", orbitRadius: 1.4, orbitSpeed: 0.65, inclination: -0.15, phase: 0.8, iconBadge: "ZK", miniTags: ["WebAuthn", "WASM"] },
-  { id: "zerotrust-finance", name: "ZeroTrust Finance",     parentHubId: "cybersecurity-privacy", orbitRadius: 1.9, orbitSpeed: 0.48, inclination: 0.20, phase: 2.9, iconBadge: "FL", miniTags: ["Flutter", "Prisma"] },
-  { id: "privguardweb",      name: "PrivGuard Web",         parentHubId: "cybersecurity-privacy", orbitRadius: 2.4, orbitSpeed: 0.36, inclination: -0.12, phase: 4.8, iconBadge: "JS", miniTags: ["CORS", "Audit"] },
+  { id: "civicguard",        name: "CivicGuard",            parentHubId: "cybersecurity-privacy", orbitRadius: 2.15, orbitSpeed: 0.65, inclination: -0.15, phase: 0.8, iconBadge: "ZK", miniTags: ["WebAuthn", "WASM"] },
+  { id: "zerotrust-finance", name: "ZeroTrust Finance",     parentHubId: "cybersecurity-privacy", orbitRadius: 2.95, orbitSpeed: 0.48, inclination: 0.20, phase: 2.9, iconBadge: "FL", miniTags: ["Flutter", "Prisma"] },
+  { id: "privguardweb",      name: "PrivGuard Web",         parentHubId: "cybersecurity-privacy", orbitRadius: 3.75, orbitSpeed: 0.36, inclination: -0.12, phase: 4.8, iconBadge: "JS", miniTags: ["CORS", "Audit"] },
 
   // Applied Vision (Parent: computer-vision, Color: Pulsar Indigo)
-  { id: "dryaf",             name: "DryAF Oasis",           parentHubId: "computer-vision",       orbitRadius: 1.5, orbitSpeed: 0.58, inclination: 0.18, phase: 0.9, iconBadge: "CV", miniTags: ["Canvas CV", "Live"] },
-  { id: "mrz-read",          name: "MRZ Read",              parentHubId: "computer-vision",       orbitRadius: 2.1, orbitSpeed: 0.44, inclination: -0.16, phase: 3.7, iconBadge: "OCR", miniTags: ["OpenCV", "OMR"] },
+  { id: "dryaf",             name: "DryAF Oasis",           parentHubId: "computer-vision",       orbitRadius: 2.35, orbitSpeed: 0.58, inclination: 0.18, phase: 0.9, iconBadge: "CV", miniTags: ["Canvas CV", "Live"] },
+  { id: "mrz-read",          name: "MRZ Read",              parentHubId: "computer-vision",       orbitRadius: 3.35, orbitSpeed: 0.44, inclination: -0.16, phase: 3.7, iconBadge: "OCR", miniTags: ["OpenCV", "OMR"] },
 ];
 
 // Pre-grouped moons by parent hub so JSX never filters arrays on render
@@ -579,8 +579,8 @@ void main() {
   vec3 relPos = vWorldPosition - u_planetWorldPos;
   float alongSun = dot(relPos, sunDir);
   float perpDist = length(relPos - sunDir * alongSun);
-  float behindPlanet = smoothstep(0.0, -0.35, alongSun);
-  float inShadow = behindPlanet * smoothstep(0.68, 0.44, perpDist);
+  float behindPlanet = smoothstep(0.0, -0.42, alongSun);
+  float inShadow = behindPlanet * smoothstep(0.88, 0.56, perpDist);
   float shadowFactor = mix(1.0, 0.38, inShadow);
 
   float alpha = bands * cassini * edge * 0.78;
@@ -686,12 +686,12 @@ const SolarScene = React.memo(function SolarScene({
 
   // Shared GPU geometries & lunar crater texture (created once, disposed on unmount)
   const sharedResources = useMemo(() => {
-    const sunCoreGeo = new THREE.SphereGeometry(1.28, 36, 36);
-    const sunCoronaGeo = new THREE.SphereGeometry(1.76, 32, 32);
-    const planetGeo = new THREE.SphereGeometry(0.62, 32, 32);
-    const atmosphereGeo = new THREE.SphereGeometry(0.77, 32, 32);
-    const ringGeo = new THREE.RingGeometry(0.82, 1.48, 64);
-    const moonGeo = new THREE.SphereGeometry(0.26, 20, 20);
+    const sunCoreGeo = new THREE.SphereGeometry(1.62, 36, 36);
+    const sunCoronaGeo = new THREE.SphereGeometry(2.22, 32, 32);
+    const planetGeo = new THREE.SphereGeometry(0.80, 32, 32);
+    const atmosphereGeo = new THREE.SphereGeometry(0.98, 32, 32);
+    const ringGeo = new THREE.RingGeometry(1.05, 1.82, 64);
+    const moonGeo = new THREE.SphereGeometry(0.33, 20, 20);
     const regolithTex = createLunarRegolithTexture();
     return {
       sunCoreGeo,
@@ -908,9 +908,24 @@ const SolarScene = React.memo(function SolarScene({
         if (el.style.visibility !== "hidden") el.style.visibility = "hidden";
         return;
       }
-      if (el.style.visibility !== "visible") el.style.visibility = "visible";
       const sx = (_projVec.x + 1.0) * halfW;
       const sy = (1.0 - _projVec.y) * halfH;
+
+      // Smoothly fade projected labels before they collide with top header or bottom footer chrome
+      const topFade = Math.min(Math.max((sy - 82) / 38, 0), 1);
+      const bottomFade = Math.min(Math.max((size.height - 68 - sy) / 36, 0), 1);
+      const sideFade = Math.min(
+        Math.min(Math.max((sx - 20) / 36, 0), 1),
+        Math.min(Math.max((size.width - 20 - sx) / 36, 0), 1)
+      );
+      const edgeAlpha = topFade * bottomFade * sideFade;
+
+      if (edgeAlpha <= 0.02) {
+        if (el.style.visibility !== "hidden") el.style.visibility = "hidden";
+        return;
+      }
+      if (el.style.visibility !== "visible") el.style.visibility = "visible";
+      el.style.opacity = edgeAlpha >= 0.99 ? "1" : edgeAlpha.toFixed(2);
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
     };
 
@@ -924,7 +939,7 @@ const SolarScene = React.memo(function SolarScene({
       coronaMeshRef.current.rotation.z = -visT * 0.05;
       coronaMeshRef.current.rotation.y = visT * 0.03;
     }
-    projectLabel("sun", 0, 2.15, 0);
+    projectLabel("sun", 0, 2.68, 0);
 
     // 2. Update Topic Planets, Atmospheres, Orbit Opacities, Child Moons & projected labels
     for (let i = 0; i < TOPIC_SYSTEMS.length; i++) {
@@ -956,7 +971,7 @@ const SolarScene = React.memo(function SolarScene({
       const targetOrbitOpacity = isHubHovered ? 0.68 : 0.16;
       topicOrbit.mat.opacity += (targetOrbitOpacity - topicOrbit.mat.opacity) * damp;
 
-      projectLabel(`hub:${hub.id}`, px, 1.08, pz);
+      projectLabel(`hub:${hub.id}`, px, 1.32, pz);
 
       const moons = MOONS_BY_HUB[hub.id];
       const moonOrbits = moonOrbitLinesByHub[hub.id];
@@ -984,7 +999,7 @@ const SolarScene = React.memo(function SolarScene({
         const targetMoonOrbitOpacity = isHubHovered || isMoonHovered ? 0.56 : 0.18;
         moonOrbits[j].mat.opacity += (targetMoonOrbitOpacity - moonOrbits[j].mat.opacity) * damp;
 
-        projectLabel(`moon:${moon.id}`, mx, ly + 0.48, mz);
+        projectLabel(`moon:${moon.id}`, mx, ly + 0.58, mz);
       }
     }
   });
@@ -1152,9 +1167,9 @@ function TourCameraOrchestrator({
         thetaRef.current -= Math.PI * 2;
       }
 
-      const R = 21;
+      const R = 26;
       const targetX = R * Math.sin(thetaRef.current);
-      const targetY = 5.0 + 1.4 * Math.cos(thetaRef.current * 2);
+      const targetY = 6.4 + 1.6 * Math.cos(thetaRef.current * 2);
       const targetZ = R * Math.cos(thetaRef.current);
 
       _tourTargetVec.set(targetX, targetY, targetZ);
@@ -1210,9 +1225,9 @@ function ScrollApproachCamera({
     const aspect = state.viewport.aspect || 1.6;
     const aspectBoost = aspect < 1.38 ? Math.min(1.38 / Math.max(aspect, 0.72), 1.65) : 1.0;
 
-    // Continuous single-camera Z-axis flight straight out of deep space into orbital vantage
-    const targetZ = THREE.MathUtils.lerp(56.0, 20.4 * aspectBoost, t);
-    const targetY = THREE.MathUtils.lerp(18.0, 5.0 * (0.85 + 0.15 * aspectBoost), t);
+    // Continuous single-camera Z-axis flight straight out of deep space into balanced orbital vantage
+    const targetZ = THREE.MathUtils.lerp(64.0, 25.5 * aspectBoost, t);
+    const targetY = THREE.MathUtils.lerp(20.0, 6.4 * (0.85 + 0.15 * aspectBoost), t);
 
     // Subtle cursor gimbal & flight bank matching the unified 3D world camera
     const gimbalX = flightTelemetry.reducedMotion
@@ -1225,7 +1240,7 @@ function ScrollApproachCamera({
     _approachTargetVec.set(gimbalX, targetY + gimbalY, targetZ);
     const smoothAlpha = 1 - Math.exp(-6.5 * Math.min(delta, 0.1));
     state.camera.position.lerp(_approachTargetVec, smoothAlpha);
-    state.camera.lookAt(0, 0, 0);
+    state.camera.lookAt(0, -0.15, 0);
   });
 
   return null;
@@ -1339,35 +1354,32 @@ export function PlanetarySolarSystem({
         </div>
       )}
 
-      {/* 360 Tour Active HUD Indicator (Sleek translucent obsidian without heavy WebGL backdrop-blur) */}
+      {/* 360 Tour Active HUD Indicator (Aligned to top-right control slot) */}
       {isSolarTourActive && (
-        <div
-          className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 rounded-2xl border border-starlight-gold/60 animate-fade-in pointer-events-auto"
-          style={{
-            background: "rgba(8, 12, 28, 0.92)",
-            boxShadow: "0 0 25px rgba(251, 191, 36, 0.35), inset 0 1px 0 rgba(255,255,255,0.14)",
-          }}
-        >
-          <span className="font-mono text-xs font-black uppercase tracking-widest text-starlight-gold">
-            360° Celestial Orbit
-            {activeTourProject ? ` · ${activeTourProject.name}` : ""}
-          </span>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              stopSolarTour();
-            }}
-            className="font-mono text-xs px-2.5 py-1 rounded-lg border border-white/20 bg-white/10 text-slate-300 hover:text-white hover:border-rose-400 hover:bg-rose-500/20 transition-colors cursor-pointer"
-          >
-            Exit tour
-          </button>
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-30 w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-14 pt-7 sm:pt-9 flex justify-end">
+          <div className="pointer-events-auto inline-flex items-center gap-3 px-3.5 py-2 rounded-xl border border-starlight-gold/40 bg-[#050814]/88 backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.6)] animate-fade-in">
+            <span className="font-mono text-xs font-medium tracking-wide text-starlight-gold whitespace-nowrap">
+              360° Orbit
+              {activeTourProject ? ` · ${activeTourProject.name}` : ""}
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                stopSolarTour();
+              }}
+              className="font-mono text-[11px] px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.06] text-slate-200 hover:text-white hover:border-rose-400/60 hover:bg-rose-500/15 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Exit
+            </button>
+          </div>
         </div>
       )}
 
       <Canvas
         frameloop={shouldRenderFrames ? "always" : "never"}
         dpr={isSoftwareGl ? 1 : [1, 1.5]}
-        camera={{ position: [0, 18, 56], fov: 46 }}
+        camera={{ position: [0, 20, 64], fov: 46 }}
         gl={{
           antialias: !isSoftwareGl,
           alpha: true,
@@ -1398,8 +1410,8 @@ export function PlanetarySolarSystem({
           enableRotate={isInteractive}
           enableZoom={isInteractive}
           enableDamping={!isSoftwareGl}
-          minDistance={6}
-          maxDistance={38}
+          minDistance={7}
+          maxDistance={52}
           minPolarAngle={0.05}
           maxPolarAngle={Math.PI * 0.95}
           dampingFactor={0.06}
@@ -1424,28 +1436,17 @@ export function PlanetarySolarSystem({
 
       {/* GPU-Composited Screen-Space Label Layer (Zero scale() repaints, Zero Drei portals) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden z-10 select-none">
-        {/* 1. Central Sun Label */}
+        {/* 1. Central Sun Label (Quiet unboxed core telemetry) */}
         <div
           ref={(el) => bindLabelRef("sun", el)}
           className="absolute left-0 top-0 z-10 will-change-transform [contain:layout_style]"
         >
-          <div className="flex flex-col items-center pointer-events-none">
-            <span
-              className="font-mono text-[10px] font-extrabold text-white tracking-widest px-2.5 py-0.5 rounded-full border border-starlight-gold/65 whitespace-nowrap"
-              style={{
-                background: "rgba(5, 9, 22, 0.90)",
-                boxShadow: "0 0 14px rgba(251, 191, 36, 0.28)",
-              }}
-            >
-              DEVELOPER PORTFOLIO
-            </span>
-            <span className="font-mono text-[8px] text-starlight-gold tracking-widest uppercase mt-0.5">
-              GALACTIC CORE
-            </span>
-          </div>
+          <span className="font-mono text-[9px] font-medium text-starlight-gold/80 tracking-[0.28em] uppercase whitespace-nowrap drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+            Galactic Core
+          </span>
         </div>
 
-        {/* 2. Topic Planet Labels */}
+        {/* 2. Topic Planet Labels (Sleek architectural domain tags) */}
         {TOPIC_SYSTEMS.map((hub) => {
           const isHubHovered = hoveredHubId === hub.id;
           return (
@@ -1455,23 +1456,30 @@ export function PlanetarySolarSystem({
               className="absolute left-0 top-0 z-[15] will-change-transform [contain:layout_style]"
             >
               <div
-                className="font-mono text-[9.5px] font-extrabold uppercase tracking-widest px-2.5 py-0.5 rounded-full border whitespace-nowrap pointer-events-none transition-colors duration-150"
+                className="inline-flex items-center gap-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.16em] px-2 py-0.5 rounded-md border whitespace-nowrap pointer-events-none transition-colors duration-150"
                 style={{
-                  color: hub.colorHex,
-                  background: "rgba(5, 9, 22, 0.90)",
-                  borderColor: isHubHovered ? hub.colorHex : `${hub.colorHex}90`,
+                  color: isHubHovered ? "#ffffff" : "#e2e8f0",
+                  background: isHubHovered
+                    ? "rgba(8, 13, 30, 0.92)"
+                    : "rgba(4, 8, 20, 0.78)",
+                  borderColor: isHubHovered ? `${hub.colorHex}cc` : "rgba(255, 255, 255, 0.12)",
                   boxShadow: isHubHovered
-                    ? `0 0 16px ${hub.colorHex}75`
-                    : `0 0 10px ${hub.colorHex}35`,
+                    ? `0 2px 14px ${hub.colorHex}40`
+                    : "0 2px 8px rgba(0, 0, 0, 0.55)",
                 }}
               >
-                {hub.name}
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: hub.colorHex }}
+                />
+                <span>{hub.name}</span>
               </div>
             </div>
           );
         })}
 
-        {/* 3. Orbiting Project Moon Capsule Labels */}
+        {/* 3. Orbiting Project Moon Labels (Single-line clean tags without nested double-pills) */}
         {PROJECT_MOONS.map((moon) => {
           const hub = HUB_MAP[moon.parentHubId];
           const isMoonHovered = hoveredProjectId === moon.id;
@@ -1497,38 +1505,42 @@ export function PlanetarySolarSystem({
                   onSelectProject(moon.id);
                 }}
                 className={`${
-                  isInteractive ? "pointer-events-auto cursor-pointer" : "pointer-events-none"
-                } transition-transform duration-150 hover:scale-105 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border`}
+                  isInteractive
+                    ? "pointer-events-auto cursor-pointer opacity-100"
+                    : "pointer-events-none opacity-75"
+                } transition-all duration-150 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border`}
                 style={{
                   background: isMoonHovered
-                    ? "rgba(11, 17, 38, 0.95)"
-                    : "rgba(5, 9, 22, 0.88)",
-                  borderColor: isMoonHovered ? hub.colorHex : `${hub.colorHex}75`,
+                    ? "rgba(11, 17, 38, 0.94)"
+                    : "rgba(4, 8, 20, 0.76)",
+                  borderColor: isMoonHovered ? `${hub.colorHex}cc` : "rgba(255, 255, 255, 0.10)",
                   boxShadow: isMoonHovered
-                    ? `0 0 18px ${hub.colorHex}99`
-                    : `0 2px 10px rgba(0,0,0,0.65)`,
+                    ? `0 4px 16px ${hub.colorHex}45`
+                    : "0 2px 6px rgba(0, 0, 0, 0.5)",
                 }}
               >
                 <span
-                  className="flex items-center justify-center w-4 h-4 rounded-full font-mono text-[8px] font-bold text-white"
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
                   style={{
-                    backgroundColor: `${hub.colorHex}40`,
-                    border: `1px solid ${hub.colorHex}`,
+                    backgroundColor: hub.colorHex,
+                    opacity: isMoonHovered ? 1 : 0.8,
                   }}
+                />
+                <span
+                  className={`font-mono text-[9.5px] font-medium whitespace-nowrap tracking-wide transition-colors duration-150 ${
+                    isMoonHovered ? "text-white" : "text-slate-200/95"
+                  }`}
                 >
-                  {moon.iconBadge}
-                </span>
-                <span className="font-mono text-[9.5px] font-bold text-white whitespace-nowrap tracking-wide">
                   {moon.name}
                 </span>
-                {moon.miniTags[0] && (
+                {isInteractive && isMoonHovered && (
                   <span
-                    className="font-mono text-[8px] px-1.5 py-0.5 rounded text-white/90 font-medium"
-                    style={{
-                      backgroundColor: `${hub.colorHex}26`,
-                    }}
+                    aria-hidden="true"
+                    className="font-mono text-[9px] leading-none"
+                    style={{ color: hub.colorHex }}
                   >
-                    {moon.miniTags[0]}
+                    ↗
                   </span>
                 )}
               </div>
