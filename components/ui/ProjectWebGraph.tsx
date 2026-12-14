@@ -3,39 +3,45 @@
 /**
  * components/ui/ProjectWebGraph.tsx
  *
- * 3D Hierarchical Solar System Orbit Engine & Editorial Project Dossier Host.
- * - Level 1 (Galactic Core): Convective Supernova Star at [0, 0, 0].
- * - Level 2 (Topic Stars): 5 Technical Domains orbiting on 3D tracks.
- * - Level 3 (Project Moons): 12 repositories revolving around their topic stars.
- * - Viewport-aware WebGL pausing via IntersectionObserver.
- * - Clicking any moon opens the split-pane editorial ProjectDossierModal.
+ * Station 3 (z = -105) of the Single-Camera 3D Fly-Through Journey.
+ * - Full-viewport live Three.js 3D Planetary Solar System rushing smoothly out of deep space
+ *   on the exact same Z-axis camera trajectory as the WebGL2 starfield and CSS-3D stations.
+ * - Single refined top-right Pilot Mode toggle hands off cleanly to OrbitControls (Esc detaches).
+ * - Automatically glides the flight runway to Station 3 whenever ARIA Cadet triggers
+ *   360° Solar Tour, Speed Run, or project inspection from anywhere in the journey.
  */
 
-import { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef, forwardRef } from "react";
+import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { ALL_PROJECTS } from "@/lib/projects";
 import { playHoverSound, playSelectSound, playTransitionSound } from "@/lib/audio";
 import { usePortfolioStore } from "@/lib/store";
+import {
+  flightTelemetry,
+  getSolarApproachProgress,
+  scrollToFlightProgress,
+  FLIGHT_STOPS,
+} from "@/lib/flightTelemetry";
 import { ProjectDossierModal } from "./ProjectDossierModal";
 
-// Dynamically import Three.js 3D Solar System to guarantee zero SSR hydration mismatches
 const PlanetarySolarSystem = dynamic(
   () => import("@/components/canvas/PlanetarySolarSystem").then((mod) => mod.PlanetarySolarSystem),
   {
     ssr: false,
     loading: () => (
-      <div className="w-full h-full flex flex-col items-center justify-center gap-4 bg-void-black font-mono text-nebula-violet">
-        <div className="relative w-16 h-16 flex items-center justify-center">
-          <div className="w-16 h-16 border-2 border-nebula-violet/20 rounded-full animate-ping" />
-          <div className="absolute w-12 h-12 border-2 border-nebula-violet border-t-transparent rounded-full animate-spin" />
-          <div className="w-3 h-3 bg-starlight-gold rounded-full" />
+      <div className="w-full h-full flex flex-col items-center justify-center gap-4 bg-transparent font-mono text-nebula-violet">
+        <div className="relative w-14 h-14 flex items-center justify-center">
+          <div className="w-14 h-14 border border-nebula-violet/30 rounded-full animate-ping" />
+          <div className="absolute w-10 h-10 border-2 border-nebula-violet border-t-transparent rounded-full animate-spin" />
+          <div className="w-2.5 h-2.5 bg-starlight-gold rounded-full" />
         </div>
         <div className="text-center">
-          <p className="text-xs uppercase tracking-[0.3em] font-bold text-nebula-lavender">
-            Initializing 3D Orbit Engine
+          <p className="text-xs uppercase tracking-[0.26em] font-bold text-nebula-lavender">
+            Initializing 3D Observatory
           </p>
-          <p className="text-[10px] text-slate-400 tracking-wider mt-1">
-            Mapping 5 Technical Domains &amp; 12 Repositories
+          <p className="text-[11px] text-slate-400 tracking-wider mt-1">
+            5 Technical Domains · 12 Repositories
           </p>
         </div>
       </div>
@@ -43,7 +49,7 @@ const PlanetarySolarSystem = dynamic(
   }
 );
 
-export function ProjectWebGraph() {
+export const ProjectWebGraph = forwardRef<HTMLElement>(function ProjectWebGraph(_props, ref) {
   const selectedProjectId = usePortfolioStore((s) => s.selectedProjectId);
   const setSelectedProjectId = usePortfolioStore((s) => s.setSelectedProjectId);
   const isSolarTourActive = usePortfolioStore((s) => s.isSolarTourActive);
@@ -52,27 +58,46 @@ export function ProjectWebGraph() {
   const speedRunProjects = usePortfolioStore((s) => s.speedRunProjects);
   const nextSpeedRunStep = usePortfolioStore((s) => s.nextSpeedRunStep);
   const endSpeedRunTour = usePortfolioStore((s) => s.endSpeedRunTour);
+
   const [isControlsEngaged, setIsControlsEngaged] = useState<boolean>(false);
   const [isCanvasInView, setIsCanvasInView] = useState<boolean>(false);
-  const canvasContainerRef = useRef<HTMLDivElement>(null);
 
+  const approachProgressRef = useRef<number>(0);
   const isEngaged = isControlsEngaged || isSolarTourActive || isSpeedRunActive;
 
-  // Pause 3D WebGL frame loop automatically when the projects observatory is scrolled off-screen
+  // Keep Three.js GPU frameloop paused until approaching Station 3, and detach Pilot Mode if scrolling back up
   useEffect(() => {
-    const container = canvasContainerRef.current;
-    if (!container) return;
+    let rafId: number;
+    let lastInView = false;
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setIsCanvasInView(entry.isIntersecting);
-      },
-      { rootMargin: "40px 0px", threshold: 0.01 }
-    );
+    const syncFlightPresence = () => {
+      rafId = requestAnimationFrame(syncFlightPresence);
+      const p = flightTelemetry.progress;
+      const inApproachZone = p > 0.56 || flightTelemetry.rawProgress > 0.56;
+      approachProgressRef.current = getSolarApproachProgress(p);
 
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, []);
+      if (inApproachZone !== lastInView) {
+        lastInView = inApproachZone;
+        setIsCanvasInView(inApproachZone);
+      }
+
+      if (p < 0.72 && isControlsEngaged && !selectedProjectId) {
+        setIsControlsEngaged(false);
+      }
+    };
+
+    rafId = requestAnimationFrame(syncFlightPresence);
+    return () => cancelAnimationFrame(rafId);
+  }, [isControlsEngaged, selectedProjectId]);
+
+  // Auto-fly straight to the Solar System whenever ARIA Cadet launches a tour, speed run, or project focus
+  useEffect(() => {
+    if (isSolarTourActive || isSpeedRunActive) {
+      if (flightTelemetry.rawProgress < 0.88) {
+        scrollToFlightProgress(FLIGHT_STOPS.SOLAR_ARRIVAL, "smooth");
+      }
+    }
+  }, [isSolarTourActive, isSpeedRunActive]);
 
   const selectedProject = useMemo(() => {
     if (!selectedProjectId) return null;
@@ -120,129 +145,112 @@ export function ProjectWebGraph() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedProjectId, isControlsEngaged, handleCloseModal, handleDetachControls]);
 
-  // Auto-detach controls when scrolling far outside canvas view
-  useEffect(() => {
-    if (!isControlsEngaged || selectedProjectId) return;
-    const container = canvasContainerRef.current;
-    if (!container) return;
-
-    let wasIntersecting = false;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          wasIntersecting = true;
-        } else if (wasIntersecting) {
-          setIsControlsEngaged(false);
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [isControlsEngaged, selectedProjectId]);
-
   return (
     <section
+      ref={ref}
       id="interactive-project-web"
       data-mascot-interest="projects"
-      className="relative w-full px-2 sm:px-6 lg:px-12 py-16 min-h-screen bg-transparent overflow-hidden select-none"
+      className="absolute inset-0 w-full h-full bg-transparent overflow-hidden select-none will-change-transform"
+      style={{ opacity: 0, visibility: "hidden", pointerEvents: "none" }}
     >
-      {/* Main Console Container */}
-      <div className="relative z-10 max-w-[1360px] mx-auto flex flex-col gap-6">
-        {/* ── Section Header (Featured Systems & Repositories) ── */}
-        <div className="flex flex-col gap-2.5 pb-2">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-[11px] uppercase tracking-[0.25em] text-nebula-lavender">
-              ORBITAL OBSERVATORY · 12 REPOSITORIES &amp; 5 DOMAINS
-            </span>
-          </div>
-          <h2 className="font-mono text-3xl sm:text-4xl font-bold tracking-tight text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]">
-            FEATURED SYSTEMS &amp; REPOSITORIES
+      {/* ── Full-Bleed Unobstructed 3D Solar System Canvas ── */}
+      <div
+        className={`absolute inset-0 w-full h-full ${
+          isEngaged ? "pointer-events-auto" : "pointer-events-none"
+        }`}
+      >
+        <PlanetarySolarSystem
+          onSelectProject={(id) => {
+            playSelectSound();
+            playTransitionSound();
+            setSelectedProjectId(id);
+          }}
+          isInteractive={isEngaged}
+          isInView={isCanvasInView || isSolarTourActive || isSpeedRunActive}
+          approachProgressRef={approachProgressRef}
+        />
+      </div>
+
+      {/* ── Quiet Top-Left Observatory Header & Top-Right Single Pilot Mode Control ── */}
+      <div className="relative z-20 pointer-events-none w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-14 pt-8 sm:pt-10 flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-1.5">
+          <span className="font-mono text-[11px] uppercase tracking-[0.24em] text-nebula-lavender drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
+            03 · Orbital Observatory · 12 Repositories
+          </span>
+          <h2 className="font-mono text-2xl sm:text-4xl font-bold tracking-tight text-white drop-shadow-[0_2px_14px_rgba(0,0,0,0.95)]">
+            FEATURED SYSTEMS
           </h2>
-          <p className="font-sans text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
-            Interactive multi-tier orbital model mapping core architectures from deep learning pipelines to decentralized security protocols.
-          </p>
         </div>
 
-        {/* ── Main 3D Constellation Canvas ── */}
-        <div
-          ref={canvasContainerRef}
-          className="relative w-full h-[680px] rounded-3xl border border-white/10 bg-transparent overflow-hidden group [contain:layout_paint]"
-        >
-          {/* 3D Three.js Solar System Engine */}
-          <div className={`absolute inset-0 w-full h-full ${isEngaged ? "pointer-events-auto" : "pointer-events-none"}`}>
-            <PlanetarySolarSystem
-              onSelectProject={(id) => {
-                playSelectSound();
-                playTransitionSound();
-                setSelectedProjectId(id);
-              }}
-              isInteractive={isEngaged}
-              isInView={isCanvasInView || isSolarTourActive || isSpeedRunActive}
-            />
-          </div>
-
-          {/* Observation Deck Ambient CTA Overlay (Inactive State, Zero WebGL backdrop-blur) */}
-          {!isEngaged && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 bg-[#030712]/28 pointer-events-none transition-opacity duration-300">
+        {/* Single Refined Pilot Mode Action */}
+        {!isSolarTourActive && !isSpeedRunActive && (
+          <div className="pointer-events-auto shrink-0 pt-1">
+            {!isEngaged ? (
               <button
                 type="button"
                 onClick={handleEngageControls}
                 onMouseEnter={() => playHoverSound()}
-                className="pointer-events-auto group/btn flex items-center gap-3 px-6 py-3.5 rounded-2xl border border-nebula-violet/60 bg-[#050916]/90 font-mono text-xs font-bold text-nebula-lavender shadow-[0_0_25px_rgba(139,92,246,0.35),inset_0_1px_0_rgba(255,255,255,0.14)] hover:shadow-[0_0_35px_rgba(139,92,246,0.6),inset_0_1px_0_rgba(255,255,255,0.2)] hover:border-nebula-violet hover:text-white hover:bg-[#0b1228]/95 hover:scale-105 active:scale-95 transition-all duration-300 cursor-pointer"
+                className="inline-flex items-center gap-2.5 px-4 py-2 rounded-lg border border-nebula-violet/60 bg-[#050814]/85 font-mono text-xs font-semibold tracking-wider uppercase text-nebula-lavender hover:text-white hover:border-starlight-gold/75 hover:bg-[#0d1326]/95 shadow-[0_0_24px_rgba(139,92,246,0.28)] transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-starlight-gold/75 cursor-pointer whitespace-nowrap shrink-0"
               >
-                <span className="tracking-wider uppercase">ENTER ORBITAL SYSTEM</span>
-                <span className="text-starlight-gold group-hover/btn:translate-x-1 transition-transform">➔</span>
+                <span>Pilot Mode</span>
+                <span aria-hidden="true" className="text-starlight-gold">
+                  →
+                </span>
               </button>
-              <span className="font-mono text-[10px] text-slate-400 mt-2.5 tracking-wider uppercase drop-shadow">
-                Observational Deck · Click to pilot 3D camera &amp; zoom into orbits
-              </span>
-            </div>
-          )}
-
-          {/* Floating Pilot Mode Detach Button (Active State, Zero WebGL backdrop-blur) */}
-          {isEngaged && !isSolarTourActive && !isSpeedRunActive && (
-            <div className="absolute top-4 right-4 z-20 flex items-center gap-2 pointer-events-auto animate-fade-in">
+            ) : (
               <button
                 type="button"
                 onClick={handleDetachControls}
                 onMouseEnter={() => playHoverSound()}
-                className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-white/20 bg-[#050916]/90 font-mono text-[11px] font-bold text-slate-300 hover:text-white hover:border-rose-400/60 hover:bg-rose-950/60 shadow-[0_4px_20px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.12)] transition-all active:scale-95 cursor-pointer"
-                title="Return to Observation Deck (Escape)"
+                title="Return to Guided Flight View (Escape)"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-white/25 bg-[#050814]/90 font-mono text-xs font-semibold tracking-wider text-slate-200 hover:text-white hover:border-rose-400/70 hover:bg-rose-950/60 shadow-[0_4px_20px_rgba(0,0,0,0.65)] transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-400 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>PILOT MODE</span>
-                <span className="text-slate-500">|</span>
-                <span className="text-rose-400 font-semibold">Detach (Esc)</span>
+                <span aria-hidden="true" className="text-slate-500">
+                  |
+                </span>
+                <span className="text-rose-400">Detach (Esc)</span>
               </button>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Editorial Dark Dossier Split-Pane Project Modal */}
-      {selectedProject && (
-        <ProjectDossierModal
-          project={selectedProject}
-          onClose={handleCloseModal}
-          onSelectProject={(id) => setSelectedProjectId(id)}
-          isSpeedRunActive={isSpeedRunActive}
-          speedRunStepIndex={speedRunStepIndex}
-          speedRunTotal={speedRunProjects.length}
-          onNextSpeedRunStep={() => {
-            playSelectSound();
-            playTransitionSound();
-            nextSpeedRunStep();
-          }}
-          onFinishSpeedRun={() => {
-            playSelectSound();
-            playTransitionSound();
-            setSelectedProjectId(null);
-            endSpeedRunTour();
-            window.dispatchEvent(new CustomEvent("tour-finished"));
-          }}
-        />
+      {/* Subtle Non-Blocking Interaction Hint Positioned Cleanly Above Docked Footer */}
+      {!isEngaged && (
+        <div className="pointer-events-none absolute bottom-20 sm:bottom-[4.75rem] left-1/2 -translate-x-1/2 z-20">
+          <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.2em] uppercase text-slate-400/85 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] whitespace-nowrap">
+            Enable Pilot Mode to orbit 3D planets &amp; inspect repositories
+          </span>
+        </div>
       )}
+
+      {/* Editorial Dark Dossier Split-Pane Project Modal (Portaled to body for z-50 stacking) */}
+      {selectedProject &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <ProjectDossierModal
+            project={selectedProject}
+            onClose={handleCloseModal}
+            onSelectProject={(id) => setSelectedProjectId(id)}
+            isSpeedRunActive={isSpeedRunActive}
+            speedRunStepIndex={speedRunStepIndex}
+            speedRunTotal={speedRunProjects.length}
+            onNextSpeedRunStep={() => {
+              playSelectSound();
+              playTransitionSound();
+              nextSpeedRunStep();
+            }}
+            onFinishSpeedRun={() => {
+              playSelectSound();
+              playTransitionSound();
+              setSelectedProjectId(null);
+              endSpeedRunTour();
+              window.dispatchEvent(new CustomEvent("tour-finished"));
+            }}
+          />,
+          document.body
+        )}
     </section>
   );
-}
+});

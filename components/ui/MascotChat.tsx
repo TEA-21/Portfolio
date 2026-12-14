@@ -3,39 +3,18 @@
 /**
  * components/ui/MascotChat.tsx
  *
- * Cyberpunk Mascot Assistant (ARIA) HUD Chat interface.
- *
- * BRIDGE ARCHITECTURE
- * ───────────────────
- * Acts as the interactive bridge between the LLM chat agent (/api/chat)
- * and the 3D canvas world state.
- *
- * Using the Vercel AI SDK `useChat` hook, it listens for AI stream responses
- * and tool invocations. When the AI calls `focusProjectNode`, it extracts the
- * `nodeId` payload and dispatches actions to the global Zustand store:
- *  1. `setCamera(nodeCoords)` - moves target camera position to the 3D node.
- *  2. `setZoom(2.5)` - zooms camera close into the node.
- *  3. `setFocusedNodeId(nodeId)` - sets active node focus.
- *  4. `setInspection()` - switches global interaction state mode to 'inspection'.
- *
- * SPEED RUN ZERO-LATENCY HARDCODED TOUR GUIDE
- * ────────────────────────────────────────────
- * When a Speed Run tour is active, this component watches `currentStepIndex`
- * and `focusedNodeId` from the Zustand store. Each time the step index changes,
- * it automatically appends a pre-defined hardcoded system message to the chat UI
- * INSTANTLY (0ms latency, zero LLM API calls) as the camera begins panning.
+ * Refined Celestial Observatory ARIA Chat Dialog.
+ * Bridges the /api/chat LLM agent with the 3D Planetary Solar System & unified 3D flight runway.
  */
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import ReactMarkdown from "react-markdown";
+import { X, Send, Crosshair } from "lucide-react";
 import { usePortfolioStore } from "@/lib/store";
+import { scrollToFlightProgress, FLIGHT_STOPS } from "@/lib/flightTelemetry";
 
-// ---------------------------------------------------------------------------
-// Camera pan position lookup
-// NOTE: Uses {x: worldX, y: worldZ} convention matching IsometricCamera.tsx
-// ---------------------------------------------------------------------------
 const NODE_POSITIONS: Record<string, { x: number; y: number; z: number }> = {
   shadowos:        { x: -3.5, y:  2.0, z: 0 },
   "local-llm":     { x:  0.0, y:  3.5, z: 0 },
@@ -43,7 +22,6 @@ const NODE_POSITIONS: Record<string, { x: number; y: number; z: number }> = {
   zerotrust:       { x:  3.5, y: -2.0, z: 0 },
   "aela-security": { x:  0.0, y: -3.5, z: 0 },
   dryaf:           { x: -3.5, y: -2.0, z: 0 },
-  // Web Graph fallbacks
   parleylab:       { x: -3.0, y:  3.0, z: 0 },
   "mpmc-project":  { x:  3.0, y: -3.0, z: 0 },
   mpmc:            { x:  3.0, y: -3.0, z: 0 },
@@ -52,28 +30,28 @@ const NODE_POSITIONS: Record<string, { x: number; y: number; z: number }> = {
 
 const markdownComponents = {
   h1: ({ children }: any) => (
-    <h1 className="text-xs font-bold text-nebula-lavender uppercase tracking-wider mt-2 mb-1 border-b border-nebula-violet/30 pb-0.5">
+    <h1 className="font-mono text-xs font-bold text-nebula-lavender uppercase tracking-wider mt-2 mb-1 border-b border-white/10 pb-0.5">
       {children}
     </h1>
   ),
   h2: ({ children }: any) => (
-    <h2 className="text-xs font-bold text-starlight-gold uppercase tracking-wider mt-2 mb-1">
+    <h2 className="font-mono text-xs font-bold text-starlight-gold uppercase tracking-wider mt-2 mb-1">
       {children}
     </h2>
   ),
   h3: ({ children }: any) => (
-    <h3 className="text-[11px] font-semibold text-emerald-400 uppercase mt-1.5 mb-0.5">
+    <h3 className="font-mono text-[11px] font-semibold text-nebula-lavender uppercase mt-1.5 mb-0.5">
       {children}
     </h3>
   ),
   p: ({ children }: any) => <p className="mb-1.5 last:mb-0 leading-relaxed">{children}</p>,
-  strong: ({ children }: any) => <strong className="font-bold text-white tracking-wide">{children}</strong>,
+  strong: ({ children }: any) => <strong className="font-semibold text-white">{children}</strong>,
   em: ({ children }: any) => <em className="italic text-nebula-lavender">{children}</em>,
-  ul: ({ children }: any) => <ul className="space-y-1 my-1.5 pl-3 list-disc marker:text-nebula-violet">{children}</ul>,
-  ol: ({ children }: any) => <ol className="space-y-1 my-1.5 pl-3 list-decimal marker:text-starlight-gold">{children}</ol>,
+  ul: ({ children }: any) => <ul className="space-y-1 my-1.5 pl-3.5 list-disc marker:text-nebula-violet">{children}</ul>,
+  ol: ({ children }: any) => <ol className="space-y-1 my-1.5 pl-3.5 list-decimal marker:text-starlight-gold">{children}</ol>,
   li: ({ children }: any) => <li className="pl-0.5 leading-relaxed">{children}</li>,
   code: ({ children }: any) => (
-    <code className="font-mono text-[10px] bg-void-black/80 text-nebula-lavender px-1 py-0.5 rounded border border-nebula-violet/30">
+    <code className="font-mono text-[11px] bg-white/[0.06] text-nebula-lavender px-1.5 py-0.5 rounded border border-white/10">
       {children}
     </code>
   ),
@@ -82,7 +60,7 @@ const markdownComponents = {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-nebula-lavender hover:text-white underline decoration-nebula-violet/50 hover:decoration-white"
+      className="text-nebula-lavender hover:text-white underline decoration-nebula-violet/50 hover:decoration-white transition-colors"
     >
       {children}
     </a>
@@ -95,7 +73,6 @@ export function MascotChat() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const processedToolCalls = useRef<Set<string>>(new Set());
 
-  // Store state & actions
   const setCamera = usePortfolioStore((s) => s.setCamera);
   const setZoom = usePortfolioStore((s) => s.setZoom);
   const setFocusedNodeId = usePortfolioStore((s) => s.setFocusedNodeId);
@@ -106,9 +83,6 @@ export function MascotChat() {
   const speedRunStepIndex = usePortfolioStore((s) => s.speedRunStepIndex);
   const speedRunProjects = usePortfolioStore((s) => s.speedRunProjects);
 
-  /**
-   * Helper to dispatch store actions when focusProjectNode is invoked
-   */
   const executeFocusProjectNode = useCallback(
     (rawNodeId: string) => {
       let nodeId = rawNodeId;
@@ -124,7 +98,6 @@ export function MascotChat() {
       else if (lower.includes("parley")) nodeId = "parleylab";
       else if (lower.includes("copilot") || lower.includes("teacher")) nodeId = "TeacherCopilot";
 
-      console.log(`[MascotChat] Opening relevant project node for recruiter: ${nodeId}`);
       setSelectedProjectId(nodeId);
       setFocusedNodeId(nodeId);
       const targetPos = NODE_POSITIONS[nodeId];
@@ -133,17 +106,14 @@ export function MascotChat() {
         setZoom(2.5);
         setInspection();
       }
-      const el = document.getElementById("interactive-project-web");
-      if (el) el.scrollIntoView({ behavior: "smooth" });
+      scrollToFlightProgress(FLIGHT_STOPS.SOLAR_ARRIVAL, "smooth");
     },
     [setSelectedProjectId, setFocusedNodeId, setCamera, setZoom, setInspection]
   );
 
-  // Initialize Vercel AI SDK useChat
   const { messages, setMessages, sendMessage, status } = useChat({
     transport: new DefaultChatTransport({ api: "/api/chat" }),
     onToolCall({ toolCall }) {
-      console.log("[MascotChat] onToolCall received:", toolCall);
       const name = (toolCall as any).toolName ?? (toolCall as any).name;
       if (name === "focusProjectNode") {
         const inputArgs = (toolCall as any).input ?? (toolCall as any).args;
@@ -152,13 +122,9 @@ export function MascotChat() {
         }
       }
     },
-    onError(error) {
-      console.warn("[MascotChat] Stream dropped mid-flight or request failed:", error);
+    onError() {
       const fallbackText =
-        "⚡ [LOCAL RELAY FALLBACK]\n" +
-        "Telemetry gateway disconnected. Local terminal is operational:\n\n" +
-        "• Ask about ShadowOS, Colibri MoE, or Project Parrot\n" +
-        "• Or click [INITIATE TOUR] to auto-navigate the 3D Solar System!";
+        "Telemetry relay offline. You can ask about ShadowOS, Colibri MoE, ParleyLab, or ZeroTrust Finance, or launch Speed Run from ARIA's menu to tour the 3D Solar System.";
       setMessages((prev) => [
         ...prev,
         {
@@ -171,7 +137,6 @@ export function MascotChat() {
     },
   });
 
-  // Listen for open requests from FlyingMascotCompanion
   useEffect(() => {
     const handleOpen = () => setIsOpen(true);
     const handleToggle = () => setIsOpen((prev) => !prev);
@@ -183,7 +148,6 @@ export function MascotChat() {
     };
   }, []);
 
-  // Broadcast transmitting state to FlyingMascotCompanion
   useEffect(() => {
     const isTransmitting = status === "submitted" || status === "streaming";
     window.dispatchEvent(
@@ -199,15 +163,20 @@ export function MascotChat() {
     sendMessage({ text });
   };
 
-  // Secondary effect watching streamed message parts for tool invocations or inline [FOCUS:id] tags
   useEffect(() => {
     if (!messages.length) return;
 
     const lastMsg = messages[messages.length - 1];
     if (lastMsg.role !== "assistant") return;
 
-    // Check for inline [FOCUS:id] tag from free model fallback
-    const rawContent = (lastMsg as any).content ?? (lastMsg.parts ? lastMsg.parts.filter((p: any) => p.type === "text").map((p: any) => p.text).join("") : "");
+    const rawContent =
+      (lastMsg as any).content ??
+      (lastMsg.parts
+        ? lastMsg.parts
+            .filter((p: any) => p.type === "text")
+            .map((p: any) => p.text)
+            .join("")
+        : "");
     if (typeof rawContent === "string") {
       const match = rawContent.match(/\[FOCUS:([a-zA-Z0-9_-]+)\]/);
       if (match && match[1] && !processedToolCalls.current.has(`inline-${lastMsg.id}-${match[1]}`)) {
@@ -231,10 +200,7 @@ export function MascotChat() {
         const toolCallId =
           (part as any).toolCallId ?? (part as any).id ?? `${lastMsg.id}-${toolName}`;
 
-        if (
-          toolName === "focusProjectNode" &&
-          !processedToolCalls.current.has(toolCallId)
-        ) {
+        if (toolName === "focusProjectNode" && !processedToolCalls.current.has(toolCallId)) {
           const inputArgs = (part as any).input ?? (part as any).args;
           if (inputArgs?.nodeId) {
             processedToolCalls.current.add(toolCallId);
@@ -245,7 +211,6 @@ export function MascotChat() {
     }
   }, [messages, executeFocusProjectNode]);
 
-  // Auto-scroll chat to latest message
   useEffect(() => {
     if (isOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -257,159 +222,175 @@ export function MascotChat() {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed bottom-6 left-6 z-30 pointer-events-auto flex flex-col items-start font-mono">
-      {/* Expanded Chat Box */}
-      <div className="mb-3 w-80 sm:w-96 rounded-xl border border-cyan-focus/40 bg-slate-dark/95 p-4 shadow-2xl shadow-cyan-focus/20 backdrop-blur-md flex flex-col max-h-[420px] transition-all">
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-cyan-focus/20 pb-2 mb-3">
-            <div className="flex items-center gap-2">
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-focus opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-focus"></span>
+    <div className="fixed bottom-5 left-4 sm:left-6 z-40 pointer-events-auto flex flex-col items-start max-w-[calc(100vw-2rem)]">
+      {/* ── Sleek Obsidian Observatory Chat Dialog ── */}
+      <div className="relative w-[340px] sm:w-[380px] max-w-full rounded-xl border border-white/[0.13] bg-[#070b17]/[0.97] shadow-[0_20px_56px_-12px_rgba(0,0,0,0.92),0_0_0_1px_rgba(139,92,246,0.18)] flex flex-col max-h-[430px] overflow-hidden">
+        {/* Top luminous nebula hairline */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-nebula-violet/60 to-transparent"
+        />
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.08]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-starlight-gold shadow-[0_0_8px_rgba(251,191,36,0.7)] shrink-0" />
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="font-mono text-[11px] font-bold text-white tracking-[0.16em] uppercase">
+                ARIA
               </span>
-              <span className="text-xs font-bold text-cyan-focus tracking-wider uppercase">
-                ARIA // MASCOT ASSISTANT
+              <span className="font-mono text-[10px] text-slate-400 tracking-wider truncate">
+                Portfolio Guide
               </span>
             </div>
-            {/* Tour progress badge */}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
             {isSpeedRunActive && speedRunProjects.length > 0 && (
-              <span className="text-[10px] text-amber-caution font-mono border border-amber-caution/40 bg-amber-950/40 px-2 py-0.5 rounded">
-                TOUR {speedRunStepIndex + 1}/{speedRunProjects.length}
+              <span className="font-mono text-[10px] text-starlight-gold border border-starlight-gold/30 bg-starlight-gold/10 px-2 py-0.5 rounded-md">
+                {speedRunStepIndex + 1}/{speedRunProjects.length}
               </span>
             )}
             <button
+              type="button"
               onClick={() => setIsOpen(false)}
-              className="text-xs text-slate-400 hover:text-cyan-focus transition-colors px-1.5 py-0.5 rounded border border-slate-700 hover:border-cyan-focus/50"
+              aria-label="Close ARIA chat"
+              className="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer minigame-cursor-native"
             >
-              [X]
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
+        </div>
 
-          {/* Messages Stream Container */}
-          <div className="flex-1 overflow-y-auto space-y-3 pr-1 text-xs mb-3 text-slate-200 scrollbar-thin scrollbar-thumb-cyan-focus/30">
-            {messages.length === 0 ? (
-              <div className="text-slate-400 italic text-[11px] bg-slate-900/50 p-2.5 rounded border border-slate-800">
-                &gt; ARIA System online. Ask me about ShadowOS, Colibri MoE, Project Parrot, DryAF, or any portfolio project to inspect nodes!
-              </div>
-            ) : (
-              messages.map((m) => {
-                // Extract text content from parts or fallback to content field
-                const rawTextContent = m.parts
-                  ? m.parts
-                      .filter((p) => p.type === "text")
-                      .map((p: any) => p.text)
-                      .join("")
-                  : (m as any).content;
+        {/* Messages Stream Container */}
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-[12.5px] text-slate-200 [scrollbar-width:thin]">
+          {messages.length === 0 ? (
+            <div className="rounded-lg bg-white/[0.03] border border-white/[0.07] px-3 py-2.5 font-sans text-[12.5px] leading-relaxed text-slate-300">
+              Ask me anything about Taanush&apos;s work at Sstudize, ShadowOS, ParleyLab, Colibri MoE, or ZeroTrust Finance — I can jump directly to any project in the 3D Solar System.
+            </div>
+          ) : (
+            messages.map((m) => {
+              const rawTextContent = m.parts
+                ? m.parts
+                    .filter((p) => p.type === "text")
+                    .map((p: any) => p.text)
+                    .join("")
+                : (m as any).content;
 
-                const textContent = typeof rawTextContent === "string"
+              const textContent =
+                typeof rawTextContent === "string"
                   ? rawTextContent.replace(/\[FOCUS:[a-zA-Z0-9_-]+\]/g, "").trim()
                   : rawTextContent;
 
-                // Don't render empty messages (e.g. pure tool-call assistant turns)
-                if (
-                  !textContent &&
-                  !m.parts?.some(
-                    (p: any) =>
-                      p.type === "tool-call" ||
-                      p.type === "dynamic-tool" ||
-                      (typeof p.type === "string" && p.type.startsWith("tool-"))
-                  )
-                ) {
-                  return null;
-                }
+              if (
+                !textContent &&
+                !m.parts?.some(
+                  (p: any) =>
+                    p.type === "tool-call" ||
+                    p.type === "dynamic-tool" ||
+                    (typeof p.type === "string" && p.type.startsWith("tool-"))
+                )
+              ) {
+                return null;
+              }
 
-                return (
+              return (
+                <div
+                  key={m.id}
+                  className={`flex flex-col gap-1 ${
+                    m.role === "user" ? "items-end" : "items-start"
+                  }`}
+                >
+                  <span className="font-mono text-[9.5px] tracking-[0.14em] uppercase text-slate-500 px-0.5">
+                    {m.role === "user" ? "You" : "ARIA"}
+                  </span>
                   <div
-                    key={m.id}
-                    className={`flex flex-col ${
-                      m.role === "user" ? "items-end" : "items-start"
+                    className={`px-3 py-2 rounded-lg max-w-[88%] font-sans text-[12.5px] leading-relaxed ${
+                      m.role === "user"
+                        ? "bg-nebula-violet/20 text-white border border-nebula-violet/35 whitespace-pre-line"
+                        : "bg-white/[0.04] text-slate-100 border border-white/[0.08]"
                     }`}
                   >
-                    <span className="text-[10px] text-slate-400 mb-0.5">
-                      {m.role === "user" ? "YOU" : "ARIA"}
-                    </span>
-                    <div
-                      className={`p-2.5 rounded-lg max-w-[88%] text-xs ${
-                        m.role === "user"
-                          ? "bg-cyan-focus/20 text-cyan-100 border border-cyan-focus/40 whitespace-pre-line leading-relaxed"
-                          : "bg-slate-900/90 text-slate-200 border border-emerald-highlight/30"
-                      }`}
-                    >
-                      {/* Message text content */}
-                      {m.role === "user" ? (
-                        textContent
-                      ) : (
-                        <div className="prose prose-invert max-w-none text-xs">
-                          <ReactMarkdown components={markdownComponents}>
-                            {textContent}
-                          </ReactMarkdown>
-                        </div>
-                      )}
+                    {m.role === "user" ? (
+                      textContent
+                    ) : (
+                      <div className="prose prose-invert max-w-none text-[12.5px]">
+                        <ReactMarkdown components={markdownComponents}>
+                          {textContent}
+                        </ReactMarkdown>
+                      </div>
+                    )}
 
-                      {/* Tool invocation badges */}
-                      {m.parts?.map((part, pIdx) => {
-                        const pType = (part as any).type;
-                        if (
-                          pType === "tool-call" ||
-                          pType === "dynamic-tool" ||
-                          (typeof pType === "string" && pType.startsWith("tool-"))
-                        ) {
-                          const tName =
-                            (part as any).toolName ??
-                            (part as any).name ??
-                            pType.replace("tool-", "");
-                          const tInput = (part as any).input ?? (part as any).args;
-                          return (
-                            <div
-                              key={pIdx}
-                              className="mt-1.5 text-[10px] text-emerald-highlight bg-emerald-950/60 p-1.5 rounded border border-emerald-500/40 flex items-center gap-1.5"
-                            >
-                              <span className="animate-pulse">🎯</span>
-                              <span>
-                                Focused 3D Node:{" "}
-                                <strong className="underline">
-                                  {tInput?.nodeId ?? tName}
-                                </strong>
-                              </span>
-                            </div>
-                          );
-                        }
-                        return null;
-                      })}
-                    </div>
+                    {/* Tool invocation telemetry chip */}
+                    {m.parts?.map((part, pIdx) => {
+                      const pType = (part as any).type;
+                      if (
+                        pType === "tool-call" ||
+                        pType === "dynamic-tool" ||
+                        (typeof pType === "string" && pType.startsWith("tool-"))
+                      ) {
+                        const tName =
+                          (part as any).toolName ??
+                          (part as any).name ??
+                          pType.replace("tool-", "");
+                        const tInput = (part as any).input ?? (part as any).args;
+                        return (
+                          <div
+                            key={pIdx}
+                            className="mt-2 font-mono text-[10.5px] text-starlight-gold bg-starlight-gold/10 px-2 py-1 rounded-md border border-starlight-gold/25 flex items-center gap-1.5"
+                          >
+                            <Crosshair className="w-3 h-3 shrink-0" />
+                            <span>
+                              Focused{" "}
+                              <strong className="font-semibold text-white">
+                                {tInput?.nodeId ?? tName}
+                              </strong>
+                            </span>
+                          </div>
+                        );
+                      }
+                      return null;
+                    })}
                   </div>
-                );
-              })
-            )}
-            {isLoading && (
-              <div className="flex items-center gap-2 text-cyan-focus text-[11px] animate-pulse py-1">
-                <span>⚡ Processing query...</span>
-              </div>
-            )}
-            <div ref={messagesEndRef} />
-          </div>
+                </div>
+              );
+            })
+          )}
 
-          {/* Input Form */}
-          <form onSubmit={onSubmitForm} className="flex gap-2">
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={
-                focusedNodeId
-                  ? "Ask ARIA about this node..."
-                  : "Ask ARIA about Taanush or projects..."
-              }
-              className="flex-1 bg-slate-900/90 border border-slate-700 focus:border-cyan-focus rounded px-2.5 py-1.5 text-xs text-white outline-none transition-colors placeholder:text-slate-500"
-            />
-            <button
-              type="submit"
-              disabled={isLoading || !input.trim()}
-              className="bg-cyan-focus/20 hover:bg-cyan-focus/40 border border-cyan-focus/60 text-cyan-focus font-bold px-3 py-1.5 rounded text-xs transition-colors disabled:opacity-40"
-            >
-              SEND
-            </button>
-          </form>
+          {isLoading && (
+            <div className="flex items-center gap-2 font-mono text-[11px] text-nebula-lavender py-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-nebula-violet animate-pulse" />
+              <span>Thinking...</span>
+            </div>
+          )}
+          <div ref={messagesEndRef} />
         </div>
+
+        {/* Input Form */}
+        <form
+          onSubmit={onSubmitForm}
+          className="flex items-center gap-2 px-3 py-2.5 border-t border-white/[0.08] bg-[#050814]/80"
+        >
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={
+              focusedNodeId
+                ? "Ask ARIA about this system..."
+                : "Ask about Taanush or any project..."
+            }
+            className="flex-1 bg-white/[0.04] border border-white/[0.1] focus:border-nebula-violet/60 rounded-lg px-3 py-1.5 font-sans text-xs text-white outline-none transition-colors placeholder:text-slate-500"
+          />
+          <button
+            type="submit"
+            disabled={isLoading || !input.trim()}
+            aria-label="Send message"
+            className="flex items-center justify-center w-8 h-8 rounded-lg bg-nebula-violet/25 hover:bg-nebula-violet/45 border border-nebula-violet/50 text-nebula-lavender hover:text-white transition-colors disabled:opacity-35 cursor-pointer minigame-cursor-native shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" />
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

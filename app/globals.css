@@ -66,9 +66,9 @@
 .vignette-overlay {
   background: radial-gradient(
     circle at center,
-    transparent 45%,
-    rgba(3, 7, 18, 0.6) 75%,
-    rgba(2, 4, 10, 0.95) 100%
+    transparent 58%,
+    rgba(3, 7, 18, 0.24) 84%,
+    rgba(2, 4, 10, 0.52) 100%
   );
 }
 

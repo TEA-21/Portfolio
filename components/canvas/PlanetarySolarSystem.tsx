@@ -24,6 +24,7 @@ import * as THREE from "three";
 import { ALL_PROJECTS } from "@/lib/projects";
 import { playHoverSound, playSelectSound, playTransitionSound } from "@/lib/audio";
 import { usePortfolioStore, usePortfolioStoreApi } from "@/lib/store";
+import { flightTelemetry, getSolarApproachProgress } from "@/lib/flightTelemetry";
 
 // ---------------------------------------------------------------------------
 // 1. Data Definitions
@@ -1182,6 +1183,54 @@ function TourCameraOrchestrator({
   return null;
 }
 
+const _approachTargetVec = new THREE.Vector3();
+
+function ScrollApproachCamera({
+  isInteractive,
+  isTourActive,
+  approachProgressRef,
+}: {
+  isInteractive: boolean;
+  isTourActive: boolean;
+  approachProgressRef?: React.MutableRefObject<number>;
+  focusedDomainId?: string | null;
+}) {
+  useFrame((state, delta) => {
+    if (isInteractive || isTourActive) return;
+
+    const rawApproach = approachProgressRef
+      ? approachProgressRef.current
+      : getSolarApproachProgress(flightTelemetry.progress);
+
+    const t = flightTelemetry.reducedMotion
+      ? 1
+      : 1 - Math.pow(1 - Math.min(Math.max(rawApproach, 0), 1), 3);
+
+    // Aspect-aware framing so outer planets stay fully visible on narrower / split-screen windows
+    const aspect = state.viewport.aspect || 1.6;
+    const aspectBoost = aspect < 1.38 ? Math.min(1.38 / Math.max(aspect, 0.72), 1.65) : 1.0;
+
+    // Continuous single-camera Z-axis flight straight out of deep space into orbital vantage
+    const targetZ = THREE.MathUtils.lerp(56.0, 20.4 * aspectBoost, t);
+    const targetY = THREE.MathUtils.lerp(18.0, 5.0 * (0.85 + 0.15 * aspectBoost), t);
+
+    // Subtle cursor gimbal & flight bank matching the unified 3D world camera
+    const gimbalX = flightTelemetry.reducedMotion
+      ? 0
+      : flightTelemetry.pointerX * 1.45 - flightTelemetry.bankX * 0.9;
+    const gimbalY = flightTelemetry.reducedMotion
+      ? 0
+      : -flightTelemetry.pointerY * 0.75 + flightTelemetry.bankY * 0.45;
+
+    _approachTargetVec.set(gimbalX, targetY + gimbalY, targetZ);
+    const smoothAlpha = 1 - Math.exp(-6.5 * Math.min(delta, 0.1));
+    state.camera.position.lerp(_approachTargetVec, smoothAlpha);
+    state.camera.lookAt(0, 0, 0);
+  });
+
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // 5. Exported PlanetarySolarSystem Component
 // ---------------------------------------------------------------------------
@@ -1191,6 +1240,8 @@ export interface PlanetarySolarSystemProps {
   speedMultiplier?: number;
   isInteractive?: boolean;
   isInView?: boolean;
+  approachProgressRef?: React.MutableRefObject<number>;
+  focusedDomainId?: string | null;
 }
 
 export function PlanetarySolarSystem({
@@ -1198,15 +1249,19 @@ export function PlanetarySolarSystem({
   speedMultiplier = 1,
   isInteractive = true,
   isInView = true,
+  approachProgressRef,
+  focusedDomainId = null,
 }: PlanetarySolarSystemProps) {
   const [hoveredHubId, setHoveredHubId] = useState<string | null>(null);
   const [hoveredProjectId, setHoveredProjectId] = useState<string | null>(null);
   const [isSoftwareGl] = useState<boolean>(() => detectSoftwareWebGL());
+  const [isContextLost, setIsContextLost] = useState(false);
 
   const hoveredHubRef = useRef<string | null>(null);
   const hoveredProjectRef = useRef<string | null>(null);
   const labelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const onSelectProjectRef = useRef(onSelectProject);
+  const canvasDomRef = useRef<HTMLCanvasElement | null>(null);
 
   hoveredHubRef.current = hoveredHubId;
   hoveredProjectRef.current = hoveredProjectId;
@@ -1262,7 +1317,15 @@ export function PlanetarySolarSystem({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isSolarTourActive, stopSolarTour]);
 
-  const shouldRenderFrames = isInView && !isMinigameOpen;
+  useEffect(() => {
+    return () => {
+      const dom = canvasDomRef.current;
+      if (!dom) return;
+      canvasDomRef.current = null;
+    };
+  }, []);
+
+  const shouldRenderFrames = isInView && !isMinigameOpen && !isContextLost;
 
   return (
     <div
@@ -1270,6 +1333,12 @@ export function PlanetarySolarSystem({
       onPointerDown={handlePointerDown}
       className="w-full h-full relative cursor-grab active:cursor-grabbing"
     >
+      {isContextLost && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-void-black/80 font-mono text-xs text-nebula-lavender tracking-wider">
+          Restoring 3D Orbital Renderer...
+        </div>
+      )}
+
       {/* 360 Tour Active HUD Indicator (Sleek translucent obsidian without heavy WebGL backdrop-blur) */}
       {isSolarTourActive && (
         <div
@@ -1298,7 +1367,7 @@ export function PlanetarySolarSystem({
       <Canvas
         frameloop={shouldRenderFrames ? "always" : "never"}
         dpr={isSoftwareGl ? 1 : [1, 1.5]}
-        camera={{ position: [0, 4.8, 20], fov: 46 }}
+        camera={{ position: [0, 18, 56], fov: 46 }}
         gl={{
           antialias: !isSoftwareGl,
           alpha: true,
@@ -1308,6 +1377,15 @@ export function PlanetarySolarSystem({
           outputColorSpace: THREE.SRGBColorSpace,
         }}
         onCreated={({ gl, scene, camera }) => {
+          const dom = gl.domElement;
+          canvasDomRef.current = dom;
+          dom.addEventListener("webglcontextlost", (e) => {
+            e.preventDefault();
+            setIsContextLost(true);
+          });
+          dom.addEventListener("webglcontextrestored", () => {
+            setIsContextLost(false);
+          });
           if (!isSoftwareGl) {
             gl.compile(scene, camera);
           }
@@ -1325,6 +1403,12 @@ export function PlanetarySolarSystem({
           minPolarAngle={0.05}
           maxPolarAngle={Math.PI * 0.95}
           dampingFactor={0.06}
+        />
+        <ScrollApproachCamera
+          isInteractive={isInteractive}
+          isTourActive={isSolarTourActive}
+          approachProgressRef={approachProgressRef}
+          focusedDomainId={focusedDomainId}
         />
         <TourCameraOrchestrator isTourActive={isSolarTourActive} />
         <SolarScene

@@ -58,8 +58,8 @@ export function Footer() {
   };
 
   return (
-    <footer className="relative w-full border-t border-white/10 bg-void-black/50 backdrop-blur-md py-8 px-4 sm:px-8 lg:px-16 z-20 transition-all">
-      <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-5">
+    <footer className="relative w-full border-t border-white/10 bg-[#030712]/88 py-3.5 sm:py-4 px-4 sm:px-8 lg:px-14 z-20 transition-all">
+      <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-5">
         {/* Left: Copyright & Mission statement */}
         <div className="flex flex-col sm:flex-row items-center gap-2 text-center sm:text-left font-mono text-xs text-slate-400">
           <span className="text-slate-300 font-medium">

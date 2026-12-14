@@ -23,6 +23,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { X, Compass, MessageSquare, Gamepad2, ChevronRight } from "lucide-react";
 import { PixelAstronaut, AstronautPose } from "./PixelAstronaut";
 import {
   usePortfolioStore,
@@ -2957,7 +2958,7 @@ export function FlyingMascotCompanion() {
           )}
         </div>
 
-        {/* ── Permanently Visible Tethered Minimalist MENU Button ── */}
+        {/* ── Permanently Visible Tethered Calibrated MENU Chip ── */}
         <button
           id="aria-menu-btn"
           data-testid="aria-menu-btn"
@@ -2972,15 +2973,17 @@ export function FlyingMascotCompanion() {
           }}
           onPointerEnter={() => setIsHovered(true)}
           onPointerLeave={() => setIsHovered(false)}
-          className={`absolute -top-2.5 -right-3 z-[100003] px-2 py-0.5 rounded-md border border-nebula-violet/80 bg-slate-950/95 font-mono text-[10px] font-bold text-nebula-lavender tracking-wider shadow-[0_0_12px_rgba(139,92,246,0.35)] hover:shadow-[0_0_18px_rgba(139,92,246,0.7)] hover:border-nebula-lavender hover:text-white hover:bg-slate-900 active:scale-95 transition-all duration-200 cursor-pointer minigame-cursor-native select-none opacity-100 scale-100 pointer-events-auto ${
-            isHUDOpen ? "bg-nebula-violet/30 text-white border-nebula-lavender" : ""
+          className={`absolute -top-2.5 -right-3 z-[100003] px-1.5 py-0.5 rounded-md border font-mono text-[9px] font-semibold tracking-[0.16em] shadow-[0_6px_16px_rgba(0,0,0,0.75)] transition-all duration-200 cursor-pointer minigame-cursor-native select-none opacity-100 scale-100 pointer-events-auto active:scale-95 ${
+            isHUDOpen
+              ? "bg-nebula-violet/30 text-white border-nebula-violet/70"
+              : "bg-[#070b17]/[0.96] text-nebula-lavender border-white/20 hover:border-nebula-violet/65 hover:text-white"
           }`}
           aria-label="ARIA Menu"
         >
           MENU
         </button>
 
-        {/* ── Interactive Mascot Cartoon Speech Bubble (Direct Parent Attached - Sticks to ARIA) ── */}
+        {/* ── Interactive Mascot Speech Bubble (Direct Parent Attached - Sticks to ARIA) ── */}
         <MascotSpeechBubble
           dialogue={activeDialogue}
           visible={isSpeechBubbleVisible && !isHUDOpen && !tourSpeech && cutscenePhase === "none"}
@@ -3003,14 +3006,14 @@ export function FlyingMascotCompanion() {
           }}
         />
 
-        {/* ── Dynamic Speech Bubble for Tour Oneliners & Celebrations ── */}
+        {/* ── Refined Protocol Speech Bubble for Tour Oneliners & Celebrations ── */}
         {tourSpeech && (
           <div
             data-tour-speech="true"
-            className={`absolute z-[100001] w-64 p-3.5 rounded-2xl bg-[#090d16]/95 border-2 border-nebula-violet/90 shadow-[0_0_25px_rgba(139,92,246,0.4)] backdrop-blur-xl pointer-events-none duration-200 ${
+            className={`absolute z-[100001] w-64 px-3.5 py-3 rounded-xl bg-[#070b17]/[0.96] border border-white/[0.13] shadow-[0_16px_40px_-10px_rgba(0,0,0,0.9),0_0_0_1px_rgba(251,191,36,0.18)] pointer-events-none duration-200 ${
               isNearTop
-                ? "top-full mt-3.5 animate-in fade-in slide-in-from-top-2"
-                : "bottom-full mb-3.5 animate-in fade-in slide-in-from-bottom-2"
+                ? "top-full mt-3 animate-in fade-in slide-in-from-top-2"
+                : "bottom-full mb-3 animate-in fade-in slide-in-from-bottom-2"
             } ${
               isNearLeft
                 ? "left-0"
@@ -3019,123 +3022,130 @@ export function FlyingMascotCompanion() {
                 : "left-1/2 -translate-x-1/2"
             }`}
           >
-            <div className="flex items-center gap-1.5 pb-1 mb-1 border-b border-nebula-violet/20 font-mono text-[9px] uppercase tracking-widest text-starlight-gold font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-starlight-gold animate-pulse" />
-              ARIA // PROTOCOL
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-starlight-gold/55 to-transparent"
+            />
+            <div className="flex items-center gap-2 pb-1.5 mb-1.5 border-b border-white/[0.07] font-mono text-[9.5px] uppercase tracking-[0.16em] text-starlight-gold font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-starlight-gold shrink-0" />
+              <span>ARIA · Tour</span>
             </div>
-            <p className="font-mono text-[11px] text-slate-100 leading-snug font-medium">
-              "{tourSpeech}"
+            <p className="font-sans text-[12.5px] text-slate-100/95 leading-[1.5]">
+              {tourSpeech}
             </p>
-            {/* Downward or upward pointing triangle pointer */}
-            <div
-              className={`absolute w-0 h-0 border-x-6 border-x-transparent ${
+            {/* Flush geometric pointer diamond */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute w-2.5 h-2.5 rotate-45 bg-[#070b17] ${
                 isNearTop
-                  ? "bottom-full border-b-6 border-b-nebula-violet/90"
-                  : "top-full border-t-6 border-t-nebula-violet/90"
+                  ? "-top-[6px] border-t border-l border-white/[0.13]"
+                  : "-bottom-[6px] border-b border-r border-white/[0.13]"
               } ${
                 isNearLeft
-                  ? "left-6"
+                  ? "left-5"
                   : isNearRight
-                  ? "right-6"
+                  ? "right-5"
                   : "left-1/2 -translate-x-1/2"
               }`}
             />
           </div>
         )}
 
-        {/* ── Action Window with EXACTLY 3 Options (Retro Cosmic Comic Style) ───── */}
+        {/* ── Sleek Observatory Command Popover (Speed Run, Chat, Mini Game) ───── */}
         {isHUDOpen && (
           <div
             ref={hudRef}
             onPointerDown={(e) => e.stopPropagation()}
             onPointerUp={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className={`absolute w-60 rounded-2xl border-2 border-nebula-violet/90 bg-[#090d16]/95 p-3.5 shadow-[0_0_35px_rgba(139,92,246,0.4)] backdrop-blur-2xl flex flex-col gap-2.5 font-mono text-xs z-50 pointer-events-auto transition-all ${
+            className={`absolute w-56 rounded-xl border border-white/[0.13] bg-[#070b17]/[0.97] p-2 shadow-[0_20px_48px_-10px_rgba(0,0,0,0.92),0_0_0_1px_rgba(139,92,246,0.16)] flex flex-col gap-1 z-50 pointer-events-auto transition-all ${
               isNearRight ? "right-full mr-3.5" : "left-full ml-3.5"
             } ${isNearBottom ? "bottom-0" : "top-0"}`}
           >
-            {/* Cartoon Tail Pointer for Menu */}
-            <div
-              className={`absolute top-4 w-3.5 h-3.5 pointer-events-none ${
-                isNearRight ? "-right-[9px]" : "-left-[9px]"
+            {/* Top subtle luminous accent hairline */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-nebula-violet/55 to-transparent"
+            />
+
+            {/* Flush geometric side pointer diamond */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute top-4 w-2.5 h-2.5 rotate-45 bg-[#070b17] ${
+                isNearRight
+                  ? "-right-[6px] border-t border-r border-white/[0.13]"
+                  : "-left-[6px] border-b border-l border-white/[0.13]"
               }`}
-            >
-              <svg width="14" height="14" viewBox="0 0 14 14" className="overflow-visible">
-                {isNearRight ? (
-                  <polygon
-                    points="0,0 12,7 0,14"
-                    fill="#090d16"
-                    stroke="#8b5cf6"
-                    strokeWidth="2"
-                    strokeLinejoin="round"
-                  />
-                ) : (
-                  <polygon
-                    points="14,0 2,7 14,14"
-                    fill="#090d16"
-                    stroke="#8b5cf6"
-                    strokeWidth="2"
-                    strokeLinejoin="round"
-                  />
-                )}
-              </svg>
-            </div>
+            />
 
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-nebula-violet/20 pb-2 mb-0.5">
-              <span className="text-[10px] font-bold tracking-widest uppercase text-nebula-lavender flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-starlight-gold animate-ping" />
-                ARIA COMMAND
+            <div className="flex items-center justify-between px-2 pt-1 pb-2 mb-0.5 border-b border-white/[0.07]">
+              <span className="font-mono text-[10px] font-semibold tracking-[0.16em] uppercase text-slate-300 flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-starlight-gold" />
+                ARIA Command
               </span>
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   setIsHUDOpen(false);
                 }}
-                className="text-[11px] text-slate-400 hover:text-white cursor-pointer px-1 minigame-cursor-native leading-none"
+                className="flex items-center justify-center w-5 h-5 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer minigame-cursor-native transition-colors"
                 aria-label="Close menu"
               >
-                ✕
+                <X className="w-3 h-3" />
               </button>
             </div>
 
-            {/* Exactly 3 Options: Speed Run, Chat, Mini Game */}
+            {/* 3 Refined Command Rows: Speed Run, Chat, Mini Game */}
             <button
+              type="button"
               onClick={(e) => handleStartTour(e)}
               onPointerDown={(e) => e.stopPropagation()}
-              className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-nebula-violet/25 border border-nebula-violet/60 text-nebula-lavender hover:bg-nebula-violet/40 hover:border-nebula-violet/80 hover:shadow-[0_0_15px_rgba(168,85,247,0.3)] transition-all active:scale-95 text-[11px] font-bold cursor-pointer minigame-cursor-native"
+              className="group flex items-center justify-between px-2.5 py-2 rounded-lg text-left text-slate-200 hover:text-white hover:bg-nebula-violet/15 border border-transparent hover:border-nebula-violet/35 transition-all active:scale-[0.98] cursor-pointer minigame-cursor-native"
             >
-              <span className="flex items-center gap-2">
-                <span>🚀</span>
-                <span>Speed Run</span>
+              <span className="flex items-center gap-2.5">
+                <Compass className="w-3.5 h-3.5 text-nebula-lavender group-hover:text-white transition-colors" />
+                <span className="flex flex-col">
+                  <span className="font-mono text-[11px] font-semibold tracking-wide">Speed Run</span>
+                  <span className="font-sans text-[10px] text-slate-400 leading-tight">Guided 3D orbit tour</span>
+                </span>
               </span>
-              <span className="text-[10px] text-starlight-gold">✦</span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-nebula-lavender group-hover:translate-x-0.5 transition-all" />
             </button>
 
             <button
+              type="button"
               onClick={(e) => handleOpenAIChat(e)}
               onPointerDown={(e) => e.stopPropagation()}
-              className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-pulsar-indigo/25 border border-pulsar-indigo/60 text-indigo-200 hover:bg-pulsar-indigo/40 hover:border-pulsar-indigo/80 hover:shadow-[0_0_15px_rgba(99,102,241,0.3)] transition-all active:scale-95 text-[11px] font-bold cursor-pointer minigame-cursor-native"
+              className="group flex items-center justify-between px-2.5 py-2 rounded-lg text-left text-slate-200 hover:text-white hover:bg-white/[0.06] border border-transparent hover:border-white/[0.12] transition-all active:scale-[0.98] cursor-pointer minigame-cursor-native"
             >
-              <span className="flex items-center gap-2">
-                <span>💬</span>
-                <span>Chat</span>
+              <span className="flex items-center gap-2.5">
+                <MessageSquare className="w-3.5 h-3.5 text-nebula-lavender group-hover:text-white transition-colors" />
+                <span className="flex flex-col">
+                  <span className="font-mono text-[11px] font-semibold tracking-wide">Ask ARIA</span>
+                  <span className="font-sans text-[10px] text-slate-400 leading-tight">Chat about projects</span>
+                </span>
               </span>
-              <span className="text-[10px] text-pulsar-indigo">➔</span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
             </button>
 
             <button
               id="aria-minigame-btn"
               data-testid="aria-minigame-btn"
+              type="button"
               onClick={(e) => handleOpenMinigame(e)}
               onPointerDown={(e) => e.stopPropagation()}
-              className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-starlight-gold/20 border border-starlight-gold/50 text-starlight-gold hover:bg-starlight-gold/35 hover:border-starlight-gold/80 hover:shadow-[0_0_15px_rgba(251,191,36,0.3)] transition-all active:scale-95 text-[11px] font-bold cursor-pointer minigame-cursor-native"
+              className="group flex items-center justify-between px-2.5 py-2 rounded-lg text-left text-slate-200 hover:text-starlight-gold hover:bg-starlight-gold/10 border border-transparent hover:border-starlight-gold/30 transition-all active:scale-[0.98] cursor-pointer minigame-cursor-native"
             >
-              <span className="flex items-center gap-2">
-                <span>🎮</span>
-                <span>Mini Game</span>
+              <span className="flex items-center gap-2.5">
+                <Gamepad2 className="w-3.5 h-3.5 text-starlight-gold transition-colors" />
+                <span className="flex flex-col">
+                  <span className="font-mono text-[11px] font-semibold tracking-wide">Mini Game</span>
+                  <span className="font-sans text-[10px] text-slate-400 leading-tight">Space arcade challenge</span>
+                </span>
               </span>
-              <span className="text-[10px]">⭐</span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-starlight-gold group-hover:translate-x-0.5 transition-all" />
             </button>
           </div>
         )}
