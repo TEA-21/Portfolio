@@ -268,11 +268,17 @@ function createShader(gl: WebGL2RenderingContext, type: number, source: string):
 
 export function CosmicBackground() {
   const isFlythroughActive = usePortfolioStore((s) => s.isFlythroughActive);
+  const isMinigameOpen = usePortfolioStore((s) => s.isMinigameOpen);
   const isFlythroughActiveRef = useRef(isFlythroughActive);
+  const isMinigameOpenRef = useRef(isMinigameOpen);
 
   useEffect(() => {
     isFlythroughActiveRef.current = isFlythroughActive;
   }, [isFlythroughActive]);
+
+  useEffect(() => {
+    isMinigameOpenRef.current = isMinigameOpen;
+  }, [isMinigameOpen]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const targetMouse = useRef({ x: 0.5, y: 0.5 });
@@ -299,6 +305,13 @@ export function CosmicBackground() {
       console.warn("WebGL2 not supported, fallback active.");
       return;
     }
+
+    // Detect software WebGL to avoid over-rendering high-DPR pixels on CPU rasterizers
+    const debugExt = gl.getExtension("WEBGL_debug_renderer_info");
+    const rendererStr = String(
+      gl.getParameter(debugExt ? debugExt.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
+    );
+    const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rendererStr);
 
     const vertexShader = createShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
     const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
@@ -342,10 +355,11 @@ export function CosmicBackground() {
     const uIsMobileLoc = gl.getUniformLocation(program, "u_is_mobile");
     const uWarpIntensityLoc = gl.getUniformLocation(program, "u_warp_intensity");
 
-    // Resize handler with 1.25x DPR clamping
+    // Resize handler with DPR clamping (1.0x on software GL, 1.25x on hardware GPU)
     const resize = () => {
       if (!canvas) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+      const maxDpr = isSoftwareGl ? 1.0 : 1.25;
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const width = Math.floor(window.innerWidth * dpr);
       const height = Math.floor(window.innerHeight * dpr);
 
@@ -356,7 +370,24 @@ export function CosmicBackground() {
       }
     };
     resize();
-    window.addEventListener("resize", resize, { passive: true });
+    // Cache the projects section threshold on mount & resize so scroll events NEVER trigger layout reflow
+    let cachedFadeEndY = Math.max(window.innerHeight * 1.15, 1);
+    const updateScrollBounds = () => {
+      const projectsEl = document.getElementById("interactive-project-web");
+      if (projectsEl) {
+        cachedFadeEndY = Math.max(projectsEl.offsetTop - window.innerHeight * 0.45, window.innerHeight * 0.75);
+      } else {
+        cachedFadeEndY = Math.max(window.innerHeight * 1.15, 1);
+      }
+    };
+
+    const handleResize = () => {
+      resize();
+      updateScrollBounds();
+    };
+    window.removeEventListener("resize", resize);
+    updateScrollBounds();
+    window.addEventListener("resize", handleResize, { passive: true });
 
     // Passive mouse tracker (Inverted Y to match WebGL bottom-left)
     const handleMouseMove = (e: MouseEvent) => {
@@ -379,36 +410,59 @@ export function CosmicBackground() {
     };
     window.addEventListener("touchmove", handleTouchMove, { passive: true });
 
-    // Passive scroll tracker (Normalized scroll progress)
+    // Zero-reflow passive scroll tracker
     const handleScroll = () => {
-      const scrollRange = Math.max(window.innerHeight * 1.8, 1);
-      targetScroll.current = Math.min(Math.max(window.scrollY / scrollRange, 0), 1);
+      targetScroll.current = Math.min(Math.max(window.scrollY / cachedFadeEndY, 0), 1);
     };
     handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
 
-    // RAF Loop with Delta-Time Normalized Smoothing
+    // RAF Loop with Delta-Time Normalized Smoothing & Deep-Void Throttling
     let animationFrameId: number;
     lastTimeRef.current = performance.now();
+    let lastDrawTime = 0;
 
     const render = (now: number) => {
+      animationFrameId = requestAnimationFrame(render);
+
+      // Pause completely when tab is hidden or fullscreen minigame is open
+      if (document.hidden || isMinigameOpenRef.current) {
+        lastTimeRef.current = now;
+        return;
+      }
+
       const dt = Math.min((now - lastTimeRef.current) / 1000, 0.1);
       lastTimeRef.current = now;
 
       // Delta-time normalized exponential smoothing
       const mouseFactor = 1.0 - Math.exp(-8.0 * dt);
-      const scrollFactor = 1.0 - Math.exp(-6.0 * dt);
+      const scrollFactor = 1.0 - Math.exp(-9.0 * dt);
       const warpFactor = 1.0 - Math.exp(-4.5 * dt);
 
       currentMouse.current.x += (targetMouse.current.x - currentMouse.current.x) * mouseFactor;
       currentMouse.current.y += (targetMouse.current.y - currentMouse.current.y) * mouseFactor;
       currentScroll.current += (targetScroll.current - currentScroll.current) * scrollFactor;
+      if (Math.abs(targetScroll.current - currentScroll.current) < 0.003) {
+        currentScroll.current = targetScroll.current;
+      }
 
       targetWarp.current = isFlythroughActiveRef.current ? 1.0 : 0.0;
       currentWarp.current += (targetWarp.current - currentWarp.current) * warpFactor;
       if (Math.abs(currentWarp.current - targetWarp.current) < 0.001) {
         currentWarp.current = targetWarp.current;
       }
+
+      // When fully settled in the deep starfield void (Projects section visible, nebula faded, no warp),
+      // throttle background redraws to ~10 FPS so the 3D planetary WebGL context gets full GPU priority.
+      const isSettledVoid =
+        currentScroll.current >= 0.995 &&
+        targetScroll.current >= 0.995 &&
+        currentWarp.current <= 0.001;
+
+      if (isSettledVoid && now - lastDrawTime < 100) {
+        return;
+      }
+      lastDrawTime = now;
 
       // Set uniforms
       gl.uniform1f(uTimeLoc, now * 0.001);
@@ -419,15 +473,13 @@ export function CosmicBackground() {
       gl.uniform1f(uWarpIntensityLoc, currentWarp.current);
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
-
-      animationFrameId = requestAnimationFrame(render);
     };
 
     animationFrameId = requestAnimationFrame(render);
 
     return () => {
       cancelAnimationFrame(animationFrameId);
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", handleResize);
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("touchmove", handleTouchMove);
       window.removeEventListener("scroll", handleScroll);

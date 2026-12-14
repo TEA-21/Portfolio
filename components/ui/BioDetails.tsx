@@ -18,7 +18,7 @@ export function BioDetails() {
       className="relative w-full px-4 sm:px-8 lg:px-16 py-16 bg-transparent overflow-hidden"
     >
       {/* ── Crystalline Glassmorphic Dossier Card ─────────────────── */}
-      <div data-mascot-interest="dossier" className="max-w-6xl mx-auto rounded-3xl border border-white/10 bg-void-black/30 backdrop-blur-[2px] p-6 sm:p-10 lg:p-12 shadow-[0_16px_50px_0_rgba(0,0,0,0.6),inset_0_1px_1px_0_rgba(255,255,255,0.15)] relative z-10 transition-all hover:border-nebula-violet/30">
+      <div data-mascot-interest="dossier" className="max-w-6xl mx-auto rounded-3xl border border-white/10 bg-[#050814]/65 p-6 sm:p-10 lg:p-12 shadow-[0_16px_50px_0_rgba(0,0,0,0.6),inset_0_1px_1px_0_rgba(255,255,255,0.12)] relative z-10 transition-colors hover:border-nebula-violet/30">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           {/* ── Left Column (Biographical Narrative & Probe) ────────── */}
           <div className="lg:col-span-7 flex flex-col gap-5">

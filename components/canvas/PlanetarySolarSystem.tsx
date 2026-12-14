@@ -3,18 +3,23 @@
 /**
  * components/canvas/PlanetarySolarSystem.tsx
  *
- * True 3D Hierarchical Solar System Engine.
- * 100% Wireframe-Free with Custom Procedural GLSL Shaders:
- * - Central Sun: Convective Solar Plasma Core + Soft Volumetric Additive Corona
- * - 5 Topic Planets: Procedural Gas Giants, Volcanic Tectonics, Golden Rings, Oceanic Worlds, and Crystalline Ice Sheets
- * - Soft Additive Fresnel Atmospheres & Translucent Planetary Rings
- * - Lunar Moon Regolith with High-Frequency Craters
- * - Faint Celestial Pathways (Gravity Orbits)
+ * High-FPS 3D Hierarchical Solar System Engine with Polished Shaders:
+ * - Zero `backdrop-blur` over WebGL: all 18 floating 3D labels use sleek
+ *   high-contrast translucent obsidian pills with subtle inner top sheen.
+ * - Zero Per-Hover GPU Leaks: all 17 orbital tracks and 4 shared sphere/ring
+ *   geometries are memoized once, smoothly damped in a single consolidated
+ *   zero-allocation `useFrame` loop, and disposed cleanly on unmount.
+ * - Shared Procedural Lunar Regolith Texture: replaces 24 octaves of per-frame
+ *   3D simplex noise across the 12 moons with a crisp pre-generated crater map
+ *   for a massive fragment-shader speedup and sharper lunar detail.
+ * - Subtle Lighting & Glow Polish: wrapped solar starlight + cool cosmic fill,
+ *   sun-facing Fresnel atmospheric scatter, planetary shadow attenuation across
+ *   Saturnian rings, and smooth time accumulation across speed changes.
  */
 
-import React, { useRef, useMemo } from "react";
+import React, { useRef, useMemo, useEffect, useState, useCallback } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { OrbitControls, Html } from "@react-three/drei";
+import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { ALL_PROJECTS } from "@/lib/projects";
 import { playHoverSound, playSelectSound, playTransitionSound } from "@/lib/audio";
@@ -79,6 +84,27 @@ export const PROJECT_MOONS: ProjectMoonConfig[] = [
   { id: "mrz-read",          name: "MRZ Read",              parentHubId: "computer-vision",       orbitRadius: 2.1, orbitSpeed: 0.44, inclination: -0.16, phase: 3.7, iconBadge: "OCR", miniTags: ["OpenCV", "OMR"] },
 ];
 
+// Pre-grouped moons by parent hub so JSX never filters arrays on render
+const MOONS_BY_HUB: Record<string, ProjectMoonConfig[]> = TOPIC_SYSTEMS.reduce(
+  (acc, hub) => {
+    acc[hub.id] = PROJECT_MOONS.filter((m) => m.parentHubId === hub.id);
+    return acc;
+  },
+  {} as Record<string, ProjectMoonConfig[]>
+);
+
+const HUB_MAP: Record<string, TopicSystemConfig> = TOPIC_SYSTEMS.reduce(
+  (acc, hub) => {
+    acc[hub.id] = hub;
+    return acc;
+  },
+  {} as Record<string, TopicSystemConfig>
+);
+
+// Reusable module-level vectors to eliminate per-frame allocations
+const _tourTargetVec = new THREE.Vector3();
+const _projVec = new THREE.Vector3();
+
 // Helper to generate circular line points in 3D
 function createCirclePoints(radius: number, segments = 96): THREE.Vector3[] {
   const pts: THREE.Vector3[] = [];
@@ -92,87 +118,166 @@ function createCirclePoints(radius: number, segments = 96): THREE.Vector3[] {
 // Helper to generate tilted elliptical moon orbit points
 function createTiltedMoonOrbitPoints(radius: number, inclination: number, segments = 64): THREE.Vector3[] {
   const pts: THREE.Vector3[] = [];
+  const sinInc = Math.sin(inclination);
+  const cosInc = Math.cos(inclination);
   for (let i = 0; i <= segments; i++) {
     const theta = (i / segments) * Math.PI * 2;
     const x = radius * Math.cos(theta);
-    const y = radius * Math.sin(theta) * Math.sin(inclination);
-    const z = radius * Math.sin(theta) * Math.cos(inclination);
+    const y = radius * Math.sin(theta) * sinInc;
+    const z = radius * Math.sin(theta) * cosInc;
     pts.push(new THREE.Vector3(x, y, z));
   }
   return pts;
 }
 
+/**
+ * Generates a crisp procedural lunar regolith & crater texture once on an offscreen
+ * HTML5 Canvas (zero external assets). Replaces expensive multi-octave 3D simplex
+ * noise evaluated per pixel across all 12 moons with a single fast texture sample.
+ */
+function createLunarRegolithTexture(): THREE.CanvasTexture {
+  const width = 512;
+  const height = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    // Base neutral lunar basalt gradient
+    ctx.fillStyle = "#8a909e";
+    ctx.fillRect(0, 0, width, height);
+
+    // Deterministic PRNG for consistent crater distribution
+    let seed = 42197;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    // Subtle dark basalt maria basins
+    for (let i = 0; i < 18; i++) {
+      const cx = rand() * width;
+      const cy = rand() * height;
+      const r = 24 + rand() * 52;
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      grad.addColorStop(0, "rgba(42, 48, 62, 0.42)");
+      grad.addColorStop(0.65, "rgba(56, 62, 78, 0.20)");
+      grad.addColorStop(1, "rgba(138, 144, 158, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp multi-scale impact craters with bright outer rims and shadowed floors
+    for (let i = 0; i < 110; i++) {
+      const cx = rand() * width;
+      const cy = 12 + rand() * (height - 24);
+      const r = i < 16 ? 10 + rand() * 16 : 2.5 + rand() * 7.5;
+
+      // Wrap horizontally at seam edges for seamless spherical UVs
+      const offsets = cx < r + 4 ? [0, width] : cx > width - r - 4 ? [0, -width] : [0];
+      for (const ox of offsets) {
+        const px = cx + ox;
+
+        // Subtle luminous ejecta rim
+        const rimGrad = ctx.createRadialGradient(px, cy, r * 0.72, px, cy, r * 1.25);
+        rimGrad.addColorStop(0, "rgba(218, 224, 238, 0.34)");
+        rimGrad.addColorStop(0.55, "rgba(205, 212, 228, 0.16)");
+        rimGrad.addColorStop(1, "rgba(138, 144, 158, 0)");
+        ctx.fillStyle = rimGrad;
+        ctx.beginPath();
+        ctx.arc(px, cy, r * 1.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crater depression bowl
+        const bowlGrad = ctx.createRadialGradient(px - r * 0.15, cy - r * 0.15, r * 0.05, px, cy, r);
+        bowlGrad.addColorStop(0, "rgba(52, 56, 68, 0.58)");
+        bowlGrad.addColorStop(0.78, "rgba(68, 74, 88, 0.40)");
+        bowlGrad.addColorStop(1, "rgba(180, 188, 206, 0.22)");
+        ctx.fillStyle = bowlGrad;
+        ctx.beginPath();
+        ctx.arc(px, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Fine mineral dust speckles
+    for (let i = 0; i < 380; i++) {
+      const sx = rand() * width;
+      const sy = rand() * height;
+      const bright = rand() > 0.5;
+      ctx.fillStyle = bright ? "rgba(235, 240, 255, 0.18)" : "rgba(35, 40, 52, 0.22)";
+      ctx.fillRect(sx, sy, 1.5, 1.5);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Detect software WebGL once (never from user agent)
+function detectSoftwareWebGL(): boolean {
+  if (typeof document === "undefined") return false;
+  try {
+    const probe = document.createElement("canvas");
+    const gl = probe.getContext("webgl2") || probe.getContext("webgl");
+    if (!gl) return true;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param));
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
-// 2. GLSL Shaders & Procedural Materials
+// 2. Optimized & Visually Polished GLSL Shaders
 // ---------------------------------------------------------------------------
 
-// Common Simplex 3D Noise GLSL Chunk
-const NOISE_GLSL = `
-vec4 permute(vec4 x){return mod(((x*34.0)+1.0)*x, 289.0);}
-vec4 taylorInvSqrt(vec4 r){return 1.79284291400159 - 0.85373472095314 * r;}
+// Fast, smooth 3D Gradient/Value Noise (~2.5x lighter per pixel than 3D Simplex while remaining seam-free)
+const FAST_NOISE_3D_GLSL = `
+float hash3(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
 
-float snoise(vec3 v){
-  const vec2  C = vec2(1.0/6.0, 1.0/3.0);
-  const vec4  D = vec4(0.0, 0.5, 1.0, 2.0);
+float vnoise(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * (3.0 - 2.0 * f);
 
-  vec3 i  = floor(v + dot(v, C.yyy) );
-  vec3 x0 = v - i + dot(i, C.xxx) ;
+  float n000 = hash3(i + vec3(0.0, 0.0, 0.0));
+  float n100 = hash3(i + vec3(1.0, 0.0, 0.0));
+  float n010 = hash3(i + vec3(0.0, 1.0, 0.0));
+  float n110 = hash3(i + vec3(1.0, 1.0, 0.0));
+  float n001 = hash3(i + vec3(0.0, 0.0, 1.0));
+  float n101 = hash3(i + vec3(1.0, 0.0, 1.0));
+  float n011 = hash3(i + vec3(0.0, 1.0, 1.0));
+  float n111 = hash3(i + vec3(1.0, 1.0, 1.0));
 
-  vec3 g = step(x0.yzx, x0.xyz);
-  vec3 l = 1.0 - g;
-  vec3 i1 = min( g.xyz, l.zxy );
-  vec3 i2 = max( g.xyz, l.zxy );
+  float nx00 = mix(n000, n100, u.x);
+  float nx10 = mix(n010, n110, u.x);
+  float nx01 = mix(n001, n101, u.x);
+  float nx11 = mix(n011, n111, u.x);
 
-  vec3 x1 = x0 - i1 + 1.0 * C.xxx;
-  vec3 x2 = x0 - i2 + 2.0 * C.xxx;
-  vec3 x3 = x0 - 1.0 + 3.0 * C.xxx;
+  float nxy0 = mix(nx00, nx10, u.y);
+  float nxy1 = mix(nx01, nx11, u.y);
 
-  i = mod(i, 289.0 );
-  vec4 p = permute( permute( permute(
-             i.z + vec4(0.0, i1.z, i2.z, 1.0 ))
-           + i.y + vec4(0.0, i1.y, i2.y, 1.0 ))
-           + i.x + vec4(0.0, i1.x, i2.x, 1.0 ));
-
-  float n_ = 0.142857142857;
-  vec3  ns = n_ * D.wyz - D.xzx;
-
-  vec4 j = p - 49.0 * floor(p * ns.z *ns.z);
-
-  vec4 x_ = floor(j * ns.z);
-  vec4 y_ = floor(j - 7.0 * x_ );
-
-  vec4 x = x_ *ns.x + ns.yyyy;
-  vec4 y = y_ *ns.x + ns.yyyy;
-  vec4 h = 1.0 - abs(x) - abs(y);
-
-  vec4 b0 = vec4( x.xy, y.xy );
-  vec4 b1 = vec4( x.zw, y.zw );
-
-  vec4 s0 = floor(b0)*2.0 + 1.0;
-  vec4 s1 = floor(b1)*2.0 + 1.0;
-  vec4 sh = -step(h, vec4(0.0));
-
-  vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy ;
-  vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww ;
-
-  vec3 p0 = vec3(a0.xy,h.x);
-  vec3 p1 = vec3(a0.zw,h.y);
-  vec3 p2 = vec3(a1.xy,h.z);
-  vec3 p3 = vec3(a1.zw,h.w);
-
-  vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2, p2), dot(p3,p3)));
-  p0 *= norm.x;
-  p1 *= norm.y;
-  p2 *= norm.z;
-  p3 *= norm.w;
-
-  vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
-  m = m * m;
-  return 42.0 * dot( m*m, vec4( dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3) ) );
+  return mix(nxy0, nxy1, u.z) * 2.0 - 1.0;
 }
 `;
 
-// A. Central Sun: Solar Plasma Core Shader
+// A. Central Sun: Convective Solar Plasma Core Shader (Polished limb darkening & incandescent core)
 const SOLAR_CORE_VERTEX = `
 varying vec3 vNormal;
 varying vec3 vPosition;
@@ -192,34 +297,34 @@ uniform float u_time;
 varying vec3 vNormal;
 varying vec3 vPosition;
 varying vec3 vViewDir;
-${NOISE_GLSL}
+${FAST_NOISE_3D_GLSL}
 
 void main() {
   vec3 p = normalize(vPosition);
-  
-  // Convective multi-octave solar plasma granulation
-  float n1 = snoise(p * 3.8 + vec3(0.0, u_time * 0.12, u_time * 0.06));
-  float n2 = snoise(p * 8.0 - vec3(u_time * 0.18, 0.0, u_time * 0.10));
-  float n3 = snoise(p * 16.0 + vec3(u_time * 0.28));
 
-  float plasma = n1 * 0.52 + n2 * 0.33 + n3 * 0.15;
-  plasma = plasma * 0.5 + 0.5;
+  // Convective solar plasma granulation (2 crisp animated octaves + fine shimmer)
+  float n1 = vnoise(p * 4.2 + vec3(0.0, u_time * 0.14, u_time * 0.08));
+  float n2 = vnoise(p * 9.5 - vec3(u_time * 0.20, 0.0, u_time * 0.12));
+  float n3 = vnoise(p * 18.0 + vec3(u_time * 0.26));
 
-  // Limb darkening (edges are deep solar amber, center is blinding incandescent white)
+  float plasma = (n1 * 0.54 + n2 * 0.32 + n3 * 0.14) * 0.5 + 0.5;
+
+  // Physical limb darkening + radiant core bloom
   float NdotV = max(dot(vNormal, vViewDir), 0.0);
-  float limb = pow(NdotV, 0.65);
+  float limb = pow(NdotV, 0.62);
+  float edgeFlame = pow(1.0 - NdotV, 2.8);
 
-  vec3 deepAmber = vec3(0.85, 0.24, 0.02);
-  vec3 starlightGold = vec3(0.99, 0.78, 0.18);
+  vec3 deepAmber = vec3(0.90, 0.26, 0.04);
+  vec3 starlightGold = vec3(1.0, 0.78, 0.20);
   vec3 coreWhite = vec3(1.0, 0.98, 0.92);
+  vec3 violetChromosphere = vec3(0.74, 0.46, 1.0);
 
-  vec3 col = mix(deepAmber, starlightGold, smoothstep(0.25, 0.62, plasma));
-  col = mix(col, coreWhite, smoothstep(0.62, 0.90, plasma));
+  vec3 col = mix(deepAmber, starlightGold, smoothstep(0.24, 0.60, plasma));
+  col = mix(col, coreWhite, smoothstep(0.60, 0.88, plasma));
+  col += coreWhite * pow(limb, 3.2) * 0.48;
+  col += mix(starlightGold, violetChromosphere, 0.35) * edgeFlame * 0.55;
 
-  // Front-facing radiant starlight bloom
-  col += coreWhite * pow(limb, 3.5) * 0.45;
-
-  gl_FragColor = vec4(col * (0.85 + 0.35 * limb), 1.0);
+  gl_FragColor = vec4(col * (0.88 + 0.34 * limb), 1.0);
 }
 `;
 
@@ -243,29 +348,26 @@ uniform float u_time;
 varying vec3 vNormal;
 varying vec3 vPosition;
 varying vec3 vViewDir;
-${NOISE_GLSL}
+${FAST_NOISE_3D_GLSL}
 
 void main() {
-  // Pure limb-darkened transparent center with radiant edge
   float NdotV = abs(dot(vNormal, vViewDir));
-  float rim = pow(1.0 - NdotV, 3.2);
+  float rim = pow(1.0 - NdotV, 2.9);
 
-  // Dynamic solar flare pulsations
   vec3 p = normalize(vPosition);
-  float flares = snoise(p * 5.0 + vec3(0.0, u_time * 0.28, 0.0)) * 0.3 + 0.7;
+  float flares = vnoise(p * 4.8 + vec3(0.0, u_time * 0.26, u_time * 0.08)) * 0.28 + 0.78;
 
-  // Starlight gold near core transitioning to soft cosmic violet at outermost edge
-  vec3 innerGold = vec3(0.99, 0.78, 0.22);
-  vec3 outerViolet = vec3(0.65, 0.38, 0.98);
+  vec3 innerGold = vec3(1.0, 0.80, 0.26);
+  vec3 outerViolet = vec3(0.64, 0.38, 1.0);
 
-  vec3 coronaCol = mix(outerViolet, innerGold, pow(rim, 0.6));
-  float alpha = rim * flares * 0.72;
+  vec3 coronaCol = mix(outerViolet, innerGold, pow(rim, 0.55));
+  float alpha = rim * flares * 0.76;
 
-  gl_FragColor = vec4(coronaCol * 1.8, alpha);
+  gl_FragColor = vec4(coronaCol * 1.75, alpha);
 }
 `;
 
-// C. Topic Planet Procedural Shaders
+// C. Topic Planet Procedural Shaders (Optimized Noise + Wrapped Solar & Cosmic Rim Lighting)
 const PLANET_VERTEX = `
 varying vec3 vNormal;
 varying vec3 vPosition;
@@ -293,119 +395,125 @@ varying vec3 vNormal;
 varying vec3 vPosition;
 varying vec3 vViewDir;
 varying vec3 vWorldNormal;
-${NOISE_GLSL}
+${FAST_NOISE_3D_GLSL}
 
 void main() {
   vec3 p = normalize(vPosition);
 
   // Direction to central starlight at world [0, 0, 0]
   vec3 lightDir = normalize(-u_planetWorldPos);
-  float NdotL = max(dot(vWorldNormal, lightDir), 0.0);
-  // Soft ambient cosmic starlight fill so night side remains visible
-  float diffuse = NdotL * 0.75 + 0.28;
+  float rawNdotL = dot(vWorldNormal, lightDir);
+  // Soft wrapped terminator so lit hemisphere feels rich and night side holds depth
+  float sunLight = smoothstep(-0.22, 0.92, rawNdotL);
+  float diffuse = sunLight * 0.86 + 0.22;
+  float specMask = 0.28;
+  float emissiveBoost = 0.0;
 
   vec3 surfaceColor = u_color;
 
   // Type 0: AI & ML (Jovian Gas Giant with turbulent latitudinal cloud belts)
   if (u_type < 0.5) {
-    float bands = sin(p.y * 24.0 + snoise(p * 4.2 + vec3(u_time * 0.06, 0.0, 0.0)) * 3.2);
-    float storms = snoise(p * 9.0 + vec3(0.0, u_time * 0.04, 0.0));
-    
-    vec3 deepViolet = vec3(0.18, 0.05, 0.38);
-    vec3 midViolet = u_color;
-    vec3 mistIvory = vec3(0.92, 0.85, 1.0);
+    float swirl = vnoise(p * 4.5 + vec3(u_time * 0.05, 0.0, 0.0));
+    float bands = sin(p.y * 23.0 + swirl * 3.1);
+    float storms = vnoise(p * 8.5 + vec3(0.0, u_time * 0.04, 0.0));
 
-    surfaceColor = mix(deepViolet, midViolet, smoothstep(-0.6, 0.4, bands));
-    surfaceColor = mix(surfaceColor, mistIvory, smoothstep(0.4, 0.85, storms * bands));
+    vec3 deepViolet = vec3(0.16, 0.05, 0.36);
+    vec3 midViolet = u_color;
+    vec3 mistIvory = vec3(0.94, 0.88, 1.0);
+
+    surfaceColor = mix(deepViolet, midViolet, smoothstep(-0.58, 0.42, bands));
+    surfaceColor = mix(surfaceColor, mistIvory, smoothstep(0.32, 0.82, storms * bands));
+    specMask = 0.22;
   }
   // Type 1: Systems (Volcanic / Tectonic Planet with glowing molten magma rifts)
   else if (u_type < 1.5) {
-    float rifts = abs(snoise(p * 6.5));
-    float pulse = sin(u_time * 2.2 + p.x * 8.0) * 0.2 + 0.8;
-    
-    vec3 darkBasalt = vec3(0.09, 0.09, 0.11);
-    vec3 magmaCrimson = u_color * 1.3;
-    vec3 whiteHotCore = vec3(1.0, 0.95, 0.7);
+    float rifts = abs(vnoise(p * 6.8));
+    float pulse = sin(u_time * 2.1 + p.x * 7.0) * 0.18 + 0.84;
 
-    // Dark tectonic continental crust
-    surfaceColor = darkBasalt;
-    // Glowing lava fractures
-    if (rifts < 0.22) {
-      float lavaIntensity = smoothstep(0.22, 0.02, rifts) * pulse;
-      vec3 lavaColor = mix(magmaCrimson, whiteHotCore, lavaIntensity * 0.6);
-      surfaceColor = mix(surfaceColor, lavaColor, lavaIntensity);
-      // Magma emits light regardless of sun shadow
-      diffuse = max(diffuse, lavaIntensity * 1.5);
-    }
+    vec3 darkBasalt = vec3(0.10, 0.09, 0.12);
+    vec3 magmaCrimson = u_color * 1.35;
+    vec3 whiteHotCore = vec3(1.0, 0.94, 0.68);
+
+    float lavaIntensity = smoothstep(0.22, 0.02, rifts) * pulse;
+    vec3 lavaColor = mix(magmaCrimson, whiteHotCore, lavaIntensity * 0.62);
+    surfaceColor = mix(darkBasalt, lavaColor, lavaIntensity);
+    emissiveBoost = lavaIntensity * 1.15;
+    specMask = mix(0.26, 0.05, lavaIntensity);
   }
   // Type 2: Web Platforms (Saturnian Gas Giant with silky golden laminar bands)
   else if (u_type < 2.5) {
-    float latBands = sin(p.y * 28.0 + snoise(p * 3.0 + vec3(0.0, u_time * 0.03, 0.0)) * 1.8);
-    vec3 deepAmber = vec3(0.55, 0.24, 0.05);
+    float flow = vnoise(p * 3.4 + vec3(0.0, u_time * 0.03, 0.0));
+    float latBands = sin(p.y * 27.0 + flow * 1.7);
+    vec3 deepAmber = vec3(0.54, 0.24, 0.06);
     vec3 gold = u_color;
-    vec3 paleCream = vec3(1.0, 0.96, 0.82);
+    vec3 paleCream = vec3(1.0, 0.96, 0.84);
 
-    surfaceColor = mix(deepAmber, gold, smoothstep(-0.8, 0.3, latBands));
-    surfaceColor = mix(surfaceColor, paleCream, smoothstep(0.3, 0.9, latBands));
+    surfaceColor = mix(deepAmber, gold, smoothstep(-0.78, 0.30, latBands));
+    surfaceColor = mix(surfaceColor, paleCream, smoothstep(0.30, 0.88, latBands));
+    specMask = 0.30;
   }
-  // Type 3: Zero-Trust Security (Oceanic Cyber World with deep sapphire seas & emerald continents)
+  // Type 3: Zero-Trust Security (Oceanic Cyber World with sapphire seas & emerald continents)
   else if (u_type < 3.5) {
-    float landNoise = snoise(p * 3.2);
-    float clouds = snoise(p * 6.0 + vec3(u_time * 0.08, 0.0, 0.0));
-    
-    vec3 oceanBlue = vec3(0.02, 0.22, 0.32);
+    float landNoise = vnoise(p * 3.6);
+    float clouds = vnoise(p * 6.2 + vec3(u_time * 0.07, 0.0, 0.0));
+
+    vec3 oceanBlue = vec3(0.02, 0.24, 0.36);
     vec3 landEmerald = u_color;
-    vec3 cloudWhite = vec3(0.95, 0.98, 1.0);
+    vec3 cloudWhite = vec3(0.95, 0.99, 1.0);
 
-    if (landNoise > 0.05) {
-      surfaceColor = mix(landEmerald * 0.7, landEmerald * 1.2, smoothstep(0.05, 0.5, landNoise));
-    } else {
-      surfaceColor = oceanBlue;
-    }
+    float isLand = smoothstep(0.03, 0.10, landNoise);
+    vec3 landShade = mix(landEmerald * 0.72, landEmerald * 1.22, smoothstep(0.06, 0.52, landNoise));
+    surfaceColor = mix(oceanBlue, landShade, isLand);
 
-    // Swirling translucent atmospheric clouds
-    if (clouds > 0.25) {
-      surfaceColor = mix(surfaceColor, cloudWhite, smoothstep(0.25, 0.65, clouds) * 0.65);
-    }
+    float cloudAlpha = smoothstep(0.22, 0.64, clouds) * 0.68;
+    surfaceColor = mix(surfaceColor, cloudWhite, cloudAlpha);
+    // Oceans reflect crisp solar specular glints
+    specMask = mix(0.55, 0.18, isLand) * (1.0 - cloudAlpha * 0.6);
   }
-  // Type 4: Applied Vision (Crystalline Ice World with polar ice caps & azure rift valleys)
+  // Type 4: Applied Vision (Crystalline Ice World with polar ice caps & azure rifts)
   else {
-    float iceNoise = snoise(p * 4.8);
-    vec3 deepAzure = vec3(0.12, 0.15, 0.45);
+    float iceNoise = vnoise(p * 5.0);
+    vec3 deepAzure = vec3(0.11, 0.16, 0.46);
     vec3 iceIndigo = u_color;
-    vec3 polarFrost = vec3(0.9, 0.95, 1.0);
+    vec3 polarFrost = vec3(0.92, 0.96, 1.0);
 
-    surfaceColor = mix(deepAzure, iceIndigo, smoothstep(-0.4, 0.5, iceNoise));
-    // Polar ice caps
-    if (abs(p.y) > 0.48) {
-      surfaceColor = mix(surfaceColor, polarFrost, smoothstep(0.48, 0.78, abs(p.y)));
-    }
+    surfaceColor = mix(deepAzure, iceIndigo, smoothstep(-0.42, 0.48, iceNoise));
+    float capMask = smoothstep(0.46, 0.78, abs(p.y));
+    surfaceColor = mix(surfaceColor, polarFrost, capMask);
+    specMask = mix(0.42, 0.62, capMask);
   }
+
+  // Warm starlight tint on day side, cool cosmic nebula fill on night side
+  vec3 warmSunTint = vec3(1.04, 0.98, 0.90);
+  vec3 coolCosmicFill = vec3(0.22, 0.25, 0.42);
+  vec3 lighting = mix(coolCosmicFill, warmSunTint, sunLight) * diffuse + vec3(emissiveBoost);
 
   // Specular starlight glint
   vec3 halfVec = normalize(lightDir + vViewDir);
-  float spec = pow(max(dot(vWorldNormal, halfVec), 0.0), 18.0) * 0.35;
+  float spec = pow(max(dot(vWorldNormal, halfVec), 0.0), 22.0) * specMask * sunLight;
 
-  // Integrated surface Fresnel limb glow
+  // Integrated sun-boosted surface Fresnel limb glow
   float NdotV = abs(dot(vNormal, vViewDir));
-  float surfaceRim = pow(1.0 - NdotV, 3.2) * 0.45;
+  float surfaceRim = pow(1.0 - NdotV, 3.0) * (0.36 + 0.34 * sunLight);
 
-  vec3 finalColor = surfaceColor * diffuse + vec3(spec) + u_color * surfaceRim;
+  vec3 finalColor = surfaceColor * lighting + vec3(1.0, 0.97, 0.90) * spec + u_color * surfaceRim;
 
-  // Hover illumination boost
-  finalColor *= (1.0 + u_hover * 0.45);
+  // Smooth hover illumination boost
+  finalColor *= (1.0 + u_hover * 0.42);
 
   gl_FragColor = vec4(finalColor, 1.0);
 }
 `;
 
-// D. Soft Additive Fresnel Atmosphere Shader
+// D. Soft Additive Fresnel Atmosphere Shader (Sun-Aware Crescent Glow)
 const ATMOSPHERE_VERTEX = `
 varying vec3 vNormal;
 varying vec3 vViewDir;
+varying vec3 vWorldNormal;
 
 void main() {
   vNormal = normalize(normalMatrix * normal);
+  vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   vViewDir = normalize(-mvPosition.xyz);
   gl_Position = projectionMatrix * mvPosition;
@@ -415,22 +523,27 @@ void main() {
 const ATMOSPHERE_FRAGMENT = `
 uniform vec3 u_color;
 uniform float u_hover;
+uniform vec3 u_planetWorldPos;
 varying vec3 vNormal;
 varying vec3 vViewDir;
+varying vec3 vWorldNormal;
 
 void main() {
   float NdotV = abs(dot(vNormal, vViewDir));
-  // Additive limb rim halo: 0 in center, bright on rim
-  float rim = pow(1.0 - NdotV, 3.6);
+  float rim = pow(1.0 - NdotV, 3.3);
 
-  vec3 glowColor = u_color * (1.3 + u_hover * 0.7);
-  float alpha = rim * (0.65 + u_hover * 0.35);
+  // Emphasize atmospheric scattering on the sunlit hemisphere while keeping full cosmic halo
+  vec3 lightDir = normalize(-u_planetWorldPos);
+  float sunScatter = smoothstep(-0.35, 0.85, dot(vWorldNormal, lightDir));
+
+  vec3 glowColor = mix(u_color, vec3(1.0, 0.97, 0.92), sunScatter * 0.18) * (1.25 + u_hover * 0.65);
+  float alpha = rim * (0.48 + sunScatter * 0.34 + u_hover * 0.32);
 
   gl_FragColor = vec4(glowColor, alpha);
 }
 `;
 
-// E. Translucent Planetary Rings Shader
+// E. Translucent Planetary Rings Shader (with Soft Planetary Shadow Attenuation)
 const RING_VERTEX = `
 varying vec2 vUv;
 varying vec3 vWorldPosition;
@@ -445,39 +558,48 @@ void main() {
 
 const RING_FRAGMENT = `
 uniform vec3 u_color;
+uniform vec3 u_planetWorldPos;
 varying vec2 vUv;
 varying vec3 vWorldPosition;
 
 void main() {
-  // Center radial distance in UV space
   vec2 p = vUv - 0.5;
   float r = length(p) * 2.0;
 
-  // Multi-band concentric structure
-  float bands = sin(r * 50.0) * 0.5 + 0.5;
+  // Fine multi-band concentric ice & dust structure
+  float bands = (sin(r * 52.0) * 0.5 + 0.5) * 0.72 + (sin(r * 118.0) * 0.5 + 0.5) * 0.28;
   // Cassini division gap
-  float cassini = smoothstep(0.015, 0.05, abs(r - 0.68));
+  float cassini = smoothstep(0.015, 0.055, abs(r - 0.68));
   // Smooth inner and outer rim boundary falloffs
-  float edge = smoothstep(0.38, 0.48, r) * smoothstep(1.0, 0.88, r);
+  float edge = smoothstep(0.38, 0.48, r) * smoothstep(1.0, 0.87, r);
 
-  float alpha = bands * cassini * edge * 0.72;
-  vec3 ringCol = mix(u_color, vec3(1.0, 0.95, 0.88), bands * 0.45);
+  // Soft shadow cast by the planet onto the back side of its ring away from the Sun
+  vec3 sunDir = normalize(-u_planetWorldPos);
+  vec3 relPos = vWorldPosition - u_planetWorldPos;
+  float alongSun = dot(relPos, sunDir);
+  float perpDist = length(relPos - sunDir * alongSun);
+  float behindPlanet = smoothstep(0.0, -0.35, alongSun);
+  float inShadow = behindPlanet * smoothstep(0.68, 0.44, perpDist);
+  float shadowFactor = mix(1.0, 0.38, inShadow);
 
-  gl_FragColor = vec4(ringCol * 1.3, alpha);
+  float alpha = bands * cassini * edge * 0.78;
+  vec3 ringCol = mix(u_color, vec3(1.0, 0.96, 0.88), bands * 0.48) * 1.35 * shadowFactor;
+
+  gl_FragColor = vec4(ringCol, alpha);
 }
 `;
 
-// F. Moon Surface Crater Shader
+// F. Moon Surface Shader (Single Texture Fetch + Real-Time Solar & Parent Rim Lighting)
 const MOON_VERTEX = `
+varying vec2 vUv;
 varying vec3 vNormal;
-varying vec3 vPosition;
 varying vec3 vWorldNormal;
 varying vec3 vViewDir;
 
 void main() {
+  vUv = uv;
   vNormal = normalize(normalMatrix * normal);
   vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
-  vPosition = position;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   vViewDir = normalize(-mvPosition.xyz);
   gl_Position = projectionMatrix * mvPosition;
@@ -485,552 +607,530 @@ void main() {
 `;
 
 const MOON_FRAGMENT = `
+uniform sampler2D u_regolithMap;
 uniform vec3 u_parentColor;
 uniform float u_hover;
 uniform vec3 u_moonWorldPos;
+uniform float u_uvOffset;
+
+varying vec2 vUv;
 varying vec3 vNormal;
-varying vec3 vPosition;
 varying vec3 vWorldNormal;
 varying vec3 vViewDir;
-${NOISE_GLSL}
 
 void main() {
-  vec3 p = normalize(vPosition);
-  
-  // High-frequency crater regolith depressions
-  float craters = abs(snoise(p * 11.0)) * 0.6 + snoise(p * 22.0) * 0.25;
-  
-  // Regolith basalt base tinted with subtle parent starlight hue
-  vec3 basalt = vec3(0.32, 0.34, 0.38);
-  vec3 regolith = mix(basalt, u_parentColor * 0.7, 0.25);
-  regolith -= craters * 0.18;
+  // Unique UV longitude offset per moon so every moon has distinct crater orientation
+  vec2 uv = vec2(vUv.x + u_uvOffset, vUv.y);
+  float regolithSample = texture2D(u_regolithMap, uv).r;
+
+  // Regolith basalt base tinted gently with parent topic planet hue
+  vec3 basalt = vec3(0.34, 0.36, 0.42) * (0.58 + regolithSample * 0.78);
+  vec3 regolith = mix(basalt, u_parentColor * (0.55 + regolithSample * 0.45), 0.24);
 
   // Starlight illumination from galactic origin [0,0,0]
   vec3 lightDir = normalize(-u_moonWorldPos);
-  float NdotL = max(dot(vWorldNormal, lightDir), 0.0);
-  float diffuse = NdotL * 0.82 + 0.25;
+  float NdotL = smoothstep(-0.20, 0.90, dot(vWorldNormal, lightDir));
+  vec3 lighting = mix(vec3(0.24, 0.26, 0.38), vec3(1.04, 0.98, 0.92), NdotL) * (0.26 + NdotL * 0.86);
 
-  vec3 col = regolith * diffuse;
-  
-  // Soft rim highlight
+  vec3 col = regolith * lighting;
+
+  // Crisp parent-hued atmospheric rim highlight
   float NdotV = max(dot(vNormal, vViewDir), 0.0);
-  float rim = pow(1.0 - NdotV, 2.5) * 0.35;
+  float rim = pow(1.0 - NdotV, 2.4) * (0.34 + u_hover * 0.45);
   col += u_parentColor * rim;
 
   // Hover brightening
-  col *= (1.0 + u_hover * 0.6);
+  col *= (1.0 + u_hover * 0.55);
 
   gl_FragColor = vec4(col, 1.0);
 }
 `;
 
 // ---------------------------------------------------------------------------
-// 3. React Three Fiber Custom Component Implementations
-// ---------------------------------------------------------------------------
-
-// A. Central Sun Component
-function CentralGalacticSun() {
-  const sunMeshRef = useRef<THREE.Mesh>(null);
-  const coronaMeshRef = useRef<THREE.Mesh>(null);
-
-  const coreUniforms = useMemo(
-    () => ({
-      u_time: { value: 0 },
-    }),
-    []
-  );
-
-  const coronaUniforms = useMemo(
-    () => ({
-      u_time: { value: 0 },
-    }),
-    []
-  );
-
-  useFrame(({ clock }) => {
-    const t = clock.getElapsedTime();
-    coreUniforms.u_time.value = t;
-    coronaUniforms.u_time.value = t;
-
-    if (sunMeshRef.current) {
-      sunMeshRef.current.rotation.y = t * 0.08;
-    }
-    if (coronaMeshRef.current) {
-      coronaMeshRef.current.rotation.z = -t * 0.05;
-      coronaMeshRef.current.rotation.y = t * 0.03;
-    }
-  });
-
-  return (
-    <group position={[0, 0, 0]}>
-      {/* 1. Luminous Convective Solar Core */}
-      <mesh ref={sunMeshRef}>
-        <sphereGeometry args={[1.28, 36, 36]} />
-        <shaderMaterial
-          vertexShader={SOLAR_CORE_VERTEX}
-          fragmentShader={SOLAR_CORE_FRAGMENT}
-          uniforms={coreUniforms}
-        />
-      </mesh>
-
-      {/* 2. Soft Volumetric Additive Corona (100% Wireframe Free) */}
-      <mesh ref={coronaMeshRef}>
-        <sphereGeometry args={[1.72, 32, 32]} />
-        <shaderMaterial
-          vertexShader={SOLAR_CORONA_VERTEX}
-          fragmentShader={SOLAR_CORONA_FRAGMENT}
-          uniforms={coronaUniforms}
-          transparent
-          blending={THREE.AdditiveBlending}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-
-      {/* 3. HTML Title Badge: Developer Portfolio Galactic Core */}
-      <Html position={[0, 2.15, 0]} center distanceFactor={14} zIndexRange={[100, 0]}>
-        <div className="flex flex-col items-center pointer-events-none select-none">
-          <span className="font-mono text-[11px] font-extrabold text-white tracking-widest px-3 py-1 rounded-full bg-void-black/90 border border-starlight-gold/60 shadow-[0_0_20px_rgba(251,191,36,0.35)] whitespace-nowrap">
-            DEVELOPER PORTFOLIO
-          </span>
-          <span className="font-mono text-[8px] text-starlight-gold tracking-widest uppercase mt-0.5">
-            GALACTIC CORE // SUPERNOVA
-          </span>
-        </div>
-      </Html>
-    </group>
-  );
-}
-
-// B. Topic Planet Component (Mesh + Atmosphere + Rings)
-interface TopicPlanetProps {
-  hub: TopicSystemConfig;
-  isHovered: boolean;
-  onHover: () => void;
-  onHoverOut: () => void;
-  topicRef: (el: THREE.Group | null) => void;
-  children?: React.ReactNode;
-}
-
-function TopicPlanet({
-  hub,
-  isHovered,
-  onHover,
-  onHoverOut,
-  topicRef,
-  children,
-}: TopicPlanetProps) {
-  const planetMeshRef = useRef<THREE.Mesh>(null);
-  const groupRef = useRef<THREE.Group | null>(null);
-
-  const planetUniforms = useMemo(
-    () => ({
-      u_time: { value: 0 },
-      u_color: { value: new THREE.Color(hub.colorHex) },
-      u_type: { value: hub.planetType },
-      u_hover: { value: 0 },
-      u_planetWorldPos: { value: new THREE.Vector3() },
-    }),
-    [hub.colorHex, hub.planetType]
-  );
-
-  const atmosphereUniforms = useMemo(
-    () => ({
-      u_color: { value: new THREE.Color(hub.colorHex) },
-      u_hover: { value: 0 },
-    }),
-    [hub.colorHex]
-  );
-
-  const ringUniforms = useMemo(
-    () => ({
-      u_color: { value: new THREE.Color(hub.colorHex) },
-    }),
-    [hub.colorHex]
-  );
-
-  useFrame(({ clock }) => {
-    const t = clock.getElapsedTime();
-    planetUniforms.u_time.value = t;
-
-    // Smooth hover transition
-    const targetHover = isHovered ? 1.0 : 0.0;
-    planetUniforms.u_hover.value += (targetHover - planetUniforms.u_hover.value) * 0.12;
-    atmosphereUniforms.u_hover.value += (targetHover - atmosphereUniforms.u_hover.value) * 0.12;
-
-    if (groupRef.current) {
-      groupRef.current.getWorldPosition(planetUniforms.u_planetWorldPos.value);
-    }
-
-    if (planetMeshRef.current) {
-      planetMeshRef.current.rotation.y = t * 0.15;
-    }
-  });
-
-  return (
-    <group
-      ref={(el) => {
-        groupRef.current = el;
-        topicRef(el);
-      }}
-    >
-      {/* 1. Procedural Planet Solid Sphere (Smooth 32-seg sphere, no wireframe) */}
-      <mesh
-        ref={planetMeshRef}
-        onPointerOver={(e) => {
-          e.stopPropagation();
-          playHoverSound();
-          onHover();
-        }}
-        onPointerOut={onHoverOut}
-      >
-        <sphereGeometry args={[0.62, 32, 32]} />
-        <shaderMaterial
-          vertexShader={PLANET_VERTEX}
-          fragmentShader={PLANET_FRAGMENT}
-          uniforms={planetUniforms}
-        />
-      </mesh>
-
-      {/* 2. Soft Additive Fresnel Atmospheric Halo (Smooth glowing rim, no wireframe) */}
-      <mesh>
-        <sphereGeometry args={[0.76, 32, 32]} />
-        <shaderMaterial
-          vertexShader={ATMOSPHERE_VERTEX}
-          fragmentShader={ATMOSPHERE_FRAGMENT}
-          uniforms={atmosphereUniforms}
-          transparent
-          blending={THREE.AdditiveBlending}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-
-      {/* 3. Translucent Saturnian Planetary Rings for Web Platforms & Applied Vision */}
-      {hub.hasRing && (
-        <mesh rotation={[Math.PI * 0.38, 0, Math.PI * 0.12]}>
-          <ringGeometry args={[0.82, 1.48, 64]} />
-          <shaderMaterial
-            vertexShader={RING_VERTEX}
-            fragmentShader={RING_FRAGMENT}
-            uniforms={ringUniforms}
-            transparent
-            depthWrite={false}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      )}
-
-      {/* 4. Topic Star HTML Title Badge */}
-      <Html position={[0, 1.08, 0]} center distanceFactor={14} zIndexRange={[100, 0]}>
-        <div
-          className="font-mono text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full border bg-void-black/90 backdrop-blur-md shadow-lg whitespace-nowrap pointer-events-none select-none transition-all"
-          style={{
-            color: hub.colorHex,
-            borderColor: `${hub.colorHex}99`,
-            boxShadow: `0 0 15px ${hub.colorHex}55`,
-          }}
-        >
-          {hub.name}
-        </div>
-      </Html>
-
-      {/* Moons & Orbit Tracks Container */}
-      {children}
-    </group>
-  );
-}
-
-// C. Project Moon Component
-interface MoonOrbProps {
-  moon: ProjectMoonConfig;
-  parentHub: TopicSystemConfig;
-  isHovered: boolean;
-  onHover: () => void;
-  onHoverOut: () => void;
-  onSelect: () => void;
-  moonRef: (el: THREE.Group | null) => void;
-}
-
-function MoonOrb({
-  moon,
-  parentHub,
-  isHovered,
-  onHover,
-  onHoverOut,
-  onSelect,
-  moonRef,
-}: MoonOrbProps) {
-  const groupRef = useRef<THREE.Group | null>(null);
-
-  const moonUniforms = useMemo(
-    () => ({
-      u_parentColor: { value: new THREE.Color(parentHub.colorHex) },
-      u_hover: { value: 0 },
-      u_moonWorldPos: { value: new THREE.Vector3() },
-    }),
-    [parentHub.colorHex]
-  );
-
-  useFrame(() => {
-    const target = isHovered ? 1.0 : 0.0;
-    moonUniforms.u_hover.value += (target - moonUniforms.u_hover.value) * 0.15;
-    if (groupRef.current) {
-      groupRef.current.getWorldPosition(moonUniforms.u_moonWorldPos.value);
-    }
-  });
-
-  return (
-    <group
-      ref={(el) => {
-        groupRef.current = el;
-        moonRef(el);
-      }}
-    >
-      {/* Smooth Cratered Lunar Regolith Sphere */}
-      <mesh
-        onPointerOver={(e) => {
-          e.stopPropagation();
-          playHoverSound();
-          onHover();
-        }}
-        onPointerOut={onHoverOut}
-        onClick={(e) => {
-          e.stopPropagation();
-          playSelectSound();
-          playTransitionSound();
-          onSelect();
-        }}
-      >
-        <sphereGeometry args={[0.26, 24, 24]} />
-        <shaderMaterial
-          vertexShader={MOON_VERTEX}
-          fragmentShader={MOON_FRAGMENT}
-          uniforms={moonUniforms}
-        />
-      </mesh>
-
-      {/* 3D Billboarded Project Capsule HTML Card */}
-      <Html position={[0, 0.48, 0]} center distanceFactor={13} zIndexRange={[120, 0]}>
-        <div
-          data-project-moon={moon.id}
-          onMouseEnter={() => {
-            playHoverSound();
-            onHover();
-          }}
-          onMouseLeave={onHoverOut}
-          onClick={(e) => {
-            e.stopPropagation();
-            playSelectSound();
-            playTransitionSound();
-            onSelect();
-          }}
-          className="cursor-pointer transition-all duration-300 transform hover:scale-110 inline-flex min-w-[110px] min-h-[32px] items-center gap-2 px-3 py-1.5 rounded-full border bg-void-black/90 backdrop-blur-xl shadow-xl select-none"
-          style={{
-            borderColor: isHovered ? parentHub.colorHex : `${parentHub.colorHex}77`,
-            boxShadow: isHovered
-              ? `0 0 25px ${parentHub.colorHex}cc, inset 0 0 12px ${parentHub.colorHex}44`
-              : `0 0 10px ${parentHub.colorHex}44`,
-          }}
-        >
-          {/* Tech Badge */}
-          <span
-            className="flex items-center justify-center w-4 h-4 rounded-full font-mono text-[8px] font-bold text-white shadow-sm"
-            style={{
-              backgroundColor: `${parentHub.colorHex}44`,
-              border: `1px solid ${parentHub.colorHex}`,
-            }}
-          >
-            {moon.iconBadge}
-          </span>
-
-          {/* Project Title */}
-          <span className="font-mono text-[10px] font-bold text-white whitespace-nowrap tracking-wide">
-            {moon.name}
-          </span>
-
-          {/* Mini Tag */}
-          {moon.miniTags[0] && (
-            <span
-              className="font-mono text-[8px] px-1.5 py-0.5 rounded text-white/90 font-medium"
-              style={{
-                backgroundColor: `${parentHub.colorHex}25`,
-              }}
-            >
-              {moon.miniTags[0]}
-            </span>
-          )}
-        </div>
-      </Html>
-    </group>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// 4. SolarScene Orchestrator
+// 3. Consolidated SolarScene Orchestrator (Single Tick + Reused GPU Objects)
 // ---------------------------------------------------------------------------
 
 interface SolarSceneProps {
   speedMultiplier: number;
-  hoveredHubId: string | null;
+  hoveredHubRef: React.MutableRefObject<string | null>;
+  hoveredProjectRef: React.MutableRefObject<string | null>;
   setHoveredHubId: (id: string | null) => void;
-  hoveredProjectId: string | null;
   setHoveredProjectId: (id: string | null) => void;
   onSelectProject: (id: string) => void;
+  labelRefs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
 }
 
-function SolarScene({
+const SolarScene = React.memo(function SolarScene({
   speedMultiplier,
-  hoveredHubId,
+  hoveredHubRef,
+  hoveredProjectRef,
   setHoveredHubId,
-  hoveredProjectId,
   setHoveredProjectId,
   onSelectProject,
+  labelRefs,
 }: SolarSceneProps) {
+  const sunMeshRef = useRef<THREE.Mesh>(null);
+  const coronaMeshRef = useRef<THREE.Mesh>(null);
   const topicRefs = useRef<Record<string, THREE.Group | null>>({});
+  const planetMeshRefs = useRef<Record<string, THREE.Mesh | null>>({});
   const moonRefs = useRef<Record<string, THREE.Group | null>>({});
 
-  // Pre-generate faint celestial orbit line geometries
-  const topicOrbitGeometries = useMemo(() => {
+  // Keep speed mirrored in ref so the consolidated loop stays allocation-free
+  const speedRef = useRef(speedMultiplier);
+  speedRef.current = speedMultiplier;
+
+  // Accumulated simulation time prevents sudden jumps across speed changes
+  const simTimeRef = useRef(0);
+  const visualTimeRef = useRef(0);
+
+  // Shared GPU geometries & lunar crater texture (created once, disposed on unmount)
+  const sharedResources = useMemo(() => {
+    const sunCoreGeo = new THREE.SphereGeometry(1.28, 36, 36);
+    const sunCoronaGeo = new THREE.SphereGeometry(1.76, 32, 32);
+    const planetGeo = new THREE.SphereGeometry(0.62, 32, 32);
+    const atmosphereGeo = new THREE.SphereGeometry(0.77, 32, 32);
+    const ringGeo = new THREE.RingGeometry(0.82, 1.48, 64);
+    const moonGeo = new THREE.SphereGeometry(0.26, 20, 20);
+    const regolithTex = createLunarRegolithTexture();
+    return {
+      sunCoreGeo,
+      sunCoronaGeo,
+      planetGeo,
+      atmosphereGeo,
+      ringGeo,
+      moonGeo,
+      regolithTex,
+    };
+  }, []);
+
+  // Sun shader uniforms
+  const sunUniforms = useMemo(
+    () => ({
+      core: { u_time: { value: 0 } },
+      corona: { u_time: { value: 0 } },
+    }),
+    []
+  );
+
+  // Per-planet shader uniforms (memoized once, updated in-place in consolidated useFrame)
+  const planetUniformsMap = useMemo(() => {
+    const map: Record<
+      string,
+      {
+        surface: {
+          u_time: { value: number };
+          u_color: { value: THREE.Color };
+          u_type: { value: number };
+          u_hover: { value: number };
+          u_planetWorldPos: { value: THREE.Vector3 };
+        };
+        atmosphere: {
+          u_color: { value: THREE.Color };
+          u_hover: { value: number };
+          u_planetWorldPos: { value: THREE.Vector3 };
+        };
+        ring: {
+          u_color: { value: THREE.Color };
+          u_planetWorldPos: { value: THREE.Vector3 };
+        };
+      }
+    > = {};
+
+    TOPIC_SYSTEMS.forEach((hub) => {
+      const sharedWorldPos = new THREE.Vector3(
+        hub.orbitRadius * Math.cos(hub.phase),
+        0,
+        hub.orbitRadius * Math.sin(hub.phase)
+      );
+      const col = new THREE.Color(hub.colorHex);
+      map[hub.id] = {
+        surface: {
+          u_time: { value: 0 },
+          u_color: { value: col },
+          u_type: { value: hub.planetType },
+          u_hover: { value: 0 },
+          u_planetWorldPos: { value: sharedWorldPos },
+        },
+        atmosphere: {
+          u_color: { value: col.clone() },
+          u_hover: { value: 0 },
+          u_planetWorldPos: { value: sharedWorldPos },
+        },
+        ring: {
+          u_color: { value: col.clone() },
+          u_planetWorldPos: { value: sharedWorldPos },
+        },
+      };
+    });
+
+    return map;
+  }, []);
+
+  // Per-moon shader uniforms (memoized once, sharing the single procedural crater texture)
+  const moonUniformsMap = useMemo(() => {
+    const map: Record<
+      string,
+      {
+        u_regolithMap: { value: THREE.CanvasTexture };
+        u_parentColor: { value: THREE.Color };
+        u_hover: { value: number };
+        u_moonWorldPos: { value: THREE.Vector3 };
+        u_uvOffset: { value: number };
+      }
+    > = {};
+
+    PROJECT_MOONS.forEach((moon, idx) => {
+      const parent = HUB_MAP[moon.parentHubId];
+      map[moon.id] = {
+        u_regolithMap: { value: sharedResources.regolithTex },
+        u_parentColor: { value: new THREE.Color(parent.colorHex) },
+        u_hover: { value: 0 },
+        u_moonWorldPos: { value: new THREE.Vector3(1, 0, 0) },
+        u_uvOffset: { value: (idx * 0.27) % 1.0 },
+      };
+    });
+
+    return map;
+  }, [sharedResources.regolithTex]);
+
+  // Memoized orbital track Line objects & materials (ZERO per-hover recreation/leaks!)
+  const topicOrbitLines = useMemo(() => {
     return TOPIC_SYSTEMS.map((hub) => {
       const geom = new THREE.BufferGeometry().setFromPoints(createCirclePoints(hub.orbitRadius, 96));
-      return { id: hub.id, geom, color: hub.colorHex };
+      const mat = new THREE.LineBasicMaterial({
+        color: new THREE.Color(hub.colorHex),
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+      });
+      const line = new THREE.Line(geom, mat);
+      return { id: hub.id, line, geom, mat };
     });
   }, []);
 
-  const moonOrbitGeometries = useMemo(() => {
-    return PROJECT_MOONS.map((moon) => {
-      const geom = new THREE.BufferGeometry().setFromPoints(
-        createTiltedMoonOrbitPoints(moon.orbitRadius, moon.inclination, 64)
-      );
-      return { id: moon.id, parentHubId: moon.parentHubId, geom };
-    });
-  }, []);
+  const moonOrbitLinesByHub = useMemo(() => {
+    const byHub: Record<
+      string,
+      Array<{ id: string; line: THREE.Line; geom: THREE.BufferGeometry; mat: THREE.LineBasicMaterial }>
+    > = {};
 
-  // Animate the celestial bodies each frame
-  useFrame(({ clock }) => {
-    const t = clock.getElapsedTime() * speedMultiplier;
-
-    // 1. Orbit Topic Stars around Central Sun
     TOPIC_SYSTEMS.forEach((hub) => {
+      const moons = MOONS_BY_HUB[hub.id] || [];
+      byHub[hub.id] = moons.map((moon) => {
+        const geom = new THREE.BufferGeometry().setFromPoints(
+          createTiltedMoonOrbitPoints(moon.orbitRadius, moon.inclination, 64)
+        );
+        const mat = new THREE.LineBasicMaterial({
+          color: new THREE.Color(hub.colorHex),
+          transparent: true,
+          opacity: 0.18,
+          depthWrite: false,
+        });
+        const line = new THREE.Line(geom, mat);
+        return { id: moon.id, line, geom, mat };
+      });
+    });
+
+    return byHub;
+  }, []);
+
+  // Set initial orbital positions once on mount so planets appear in exact orbit immediately
+  // without JSX position props overwriting live orbiting coordinates during hover re-renders.
+  useEffect(() => {
+    for (let i = 0; i < TOPIC_SYSTEMS.length; i++) {
+      const hub = TOPIC_SYSTEMS[i];
+      const px = hub.orbitRadius * Math.cos(hub.phase);
+      const pz = hub.orbitRadius * Math.sin(hub.phase);
+      const grp = topicRefs.current[hub.id];
+      if (grp) grp.position.set(px, 0, pz);
+
+      const moons = MOONS_BY_HUB[hub.id];
+      for (let j = 0; j < moons.length; j++) {
+        const moon = moons[j];
+        const sinM = Math.sin(moon.phase);
+        const lx = moon.orbitRadius * Math.cos(moon.phase);
+        const ly = moon.orbitRadius * sinM * Math.sin(moon.inclination);
+        const lz = moon.orbitRadius * sinM * Math.cos(moon.inclination);
+        const moonGrp = moonRefs.current[moon.id];
+        if (moonGrp) moonGrp.position.set(lx, ly, lz);
+        moonUniformsMap[moon.id].u_moonWorldPos.value.set(px + lx, ly, pz + lz);
+      }
+    }
+  }, [moonUniformsMap]);
+
+  // Dispose all manually constructed Three.js resources cleanly on unmount
+  useEffect(() => {
+    return () => {
+      sharedResources.sunCoreGeo.dispose();
+      sharedResources.sunCoronaGeo.dispose();
+      sharedResources.planetGeo.dispose();
+      sharedResources.atmosphereGeo.dispose();
+      sharedResources.ringGeo.dispose();
+      sharedResources.moonGeo.dispose();
+      sharedResources.regolithTex.dispose();
+
+      topicOrbitLines.forEach(({ geom, mat }) => {
+        geom.dispose();
+        mat.dispose();
+      });
+
+      Object.values(moonOrbitLinesByHub).forEach((list) => {
+        list.forEach(({ geom, mat }) => {
+          geom.dispose();
+          mat.dispose();
+        });
+      });
+    };
+  }, [sharedResources, topicOrbitLines, moonOrbitLinesByHub]);
+
+  // Single consolidated, zero-allocation frame loop for the 3D scene AND GPU-only label projection
+  useFrame((state, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    simTimeRef.current += dt * speedRef.current;
+    visualTimeRef.current += dt;
+
+    const simT = simTimeRef.current;
+    const visT = visualTimeRef.current;
+    const damp = 1 - Math.exp(-10 * dt);
+    const activeHub = hoveredHubRef.current;
+    const activeProj = hoveredProjectRef.current;
+    const { camera, size } = state;
+    const halfW = size.width * 0.5;
+    const halfH = size.height * 0.5;
+    const labels = labelRefs.current;
+
+    const projectLabel = (key: string, wx: number, wy: number, wz: number) => {
+      const el = labels[key];
+      if (!el) return;
+      _projVec.set(wx, wy, wz).project(camera);
+      if (_projVec.z > 1.0 || _projVec.z < -1.0) {
+        if (el.style.visibility !== "hidden") el.style.visibility = "hidden";
+        return;
+      }
+      if (el.style.visibility !== "visible") el.style.visibility = "visible";
+      const sx = (_projVec.x + 1.0) * halfW;
+      const sy = (1.0 - _projVec.y) * halfH;
+      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+    };
+
+    // 1. Update Central Sun plasma, corona & screen-space label
+    sunUniforms.core.u_time.value = visT;
+    sunUniforms.corona.u_time.value = visT;
+    if (sunMeshRef.current) {
+      sunMeshRef.current.rotation.y = visT * 0.08;
+    }
+    if (coronaMeshRef.current) {
+      coronaMeshRef.current.rotation.z = -visT * 0.05;
+      coronaMeshRef.current.rotation.y = visT * 0.03;
+    }
+    projectLabel("sun", 0, 2.15, 0);
+
+    // 2. Update Topic Planets, Atmospheres, Orbit Opacities, Child Moons & projected labels
+    for (let i = 0; i < TOPIC_SYSTEMS.length; i++) {
+      const hub = TOPIC_SYSTEMS[i];
+      const theta = simT * hub.orbitSpeed + hub.phase;
+      const px = hub.orbitRadius * Math.cos(theta);
+      const pz = hub.orbitRadius * Math.sin(theta);
+
       const grp = topicRefs.current[hub.id];
       if (grp) {
-        const theta = t * hub.orbitSpeed + hub.phase;
-        grp.position.x = hub.orbitRadius * Math.cos(theta);
-        grp.position.z = hub.orbitRadius * Math.sin(theta);
-        grp.position.y = 0;
+        grp.position.set(px, 0, pz);
       }
-    });
 
-    // 2. Orbit Project Moons around their parent Topic Star
-    PROJECT_MOONS.forEach((moon) => {
-      const moonGrp = moonRefs.current[moon.id];
-      if (moonGrp) {
-        const theta = t * moon.orbitSpeed + moon.phase;
-        const lx = moon.orbitRadius * Math.cos(theta);
-        const ly = moon.orbitRadius * Math.sin(theta) * Math.sin(moon.inclination);
-        const lz = moon.orbitRadius * Math.sin(theta) * Math.cos(moon.inclination);
-        moonGrp.position.set(lx, ly, lz);
+      const planetMesh = planetMeshRefs.current[hub.id];
+      if (planetMesh) {
+        planetMesh.rotation.y = visT * 0.15;
       }
-    });
+
+      const isHubHovered = activeHub === hub.id;
+      const pUniforms = planetUniformsMap[hub.id];
+      pUniforms.surface.u_time.value = visT;
+      pUniforms.surface.u_planetWorldPos.value.set(px, 0, pz);
+
+      const targetHubHover = isHubHovered ? 1.0 : 0.0;
+      pUniforms.surface.u_hover.value += (targetHubHover - pUniforms.surface.u_hover.value) * damp;
+      pUniforms.atmosphere.u_hover.value = pUniforms.surface.u_hover.value;
+
+      const topicOrbit = topicOrbitLines[i];
+      const targetOrbitOpacity = isHubHovered ? 0.68 : 0.16;
+      topicOrbit.mat.opacity += (targetOrbitOpacity - topicOrbit.mat.opacity) * damp;
+
+      projectLabel(`hub:${hub.id}`, px, 1.08, pz);
+
+      const moons = MOONS_BY_HUB[hub.id];
+      const moonOrbits = moonOrbitLinesByHub[hub.id];
+      for (let j = 0; j < moons.length; j++) {
+        const moon = moons[j];
+        const mTheta = simT * moon.orbitSpeed + moon.phase;
+        const sinM = Math.sin(mTheta);
+        const lx = moon.orbitRadius * Math.cos(mTheta);
+        const ly = moon.orbitRadius * sinM * Math.sin(moon.inclination);
+        const lz = moon.orbitRadius * sinM * Math.cos(moon.inclination);
+
+        const moonGrp = moonRefs.current[moon.id];
+        if (moonGrp) {
+          moonGrp.position.set(lx, ly, lz);
+        }
+
+        const isMoonHovered = activeProj === moon.id;
+        const mUniforms = moonUniformsMap[moon.id];
+        const mx = px + lx;
+        const mz = pz + lz;
+        mUniforms.u_moonWorldPos.value.set(mx, ly, mz);
+        const targetMoonHover = isMoonHovered ? 1.0 : 0.0;
+        mUniforms.u_hover.value += (targetMoonHover - mUniforms.u_hover.value) * damp;
+
+        const targetMoonOrbitOpacity = isHubHovered || isMoonHovered ? 0.56 : 0.18;
+        moonOrbits[j].mat.opacity += (targetMoonOrbitOpacity - moonOrbits[j].mat.opacity) * damp;
+
+        projectLabel(`moon:${moon.id}`, mx, ly + 0.48, mz);
+      }
+    }
   });
 
   return (
     <>
-      {/* Ambient & Directional Space Lighting */}
-      <ambientLight intensity={0.85} />
-      <pointLight position={[0, 0, 0]} intensity={4.5} color="#fbbf24" distance={40} decay={1.2} />
-      <directionalLight position={[12, 16, 12]} intensity={1.6} color="#ffffff" />
-      <directionalLight position={[-12, -12, -12]} intensity={0.5} color="#8b5cf6" />
-
       {/* ── LEVEL 1: CENTRAL SUPERNOVA CORE & SOFT CORONA ── */}
-      <CentralGalacticSun />
-
-      {/* Primary Celestial Orbit Pathways of the 5 Topic Planets */}
-      {topicOrbitGeometries.map(({ id, geom, color }) => {
-        const isHubActive = hoveredHubId === id;
-        return (
-          <primitive
-            key={`orbit-track-${id}`}
-            object={
-              new THREE.Line(
-                geom,
-                new THREE.LineBasicMaterial({
-                  color: new THREE.Color(color),
-                  transparent: true,
-                  opacity: isHubActive ? 0.65 : 0.14,
-                  depthWrite: false,
-                })
-              )
-            }
+      <group position={[0, 0, 0]}>
+        <mesh ref={sunMeshRef} geometry={sharedResources.sunCoreGeo}>
+          <shaderMaterial
+            vertexShader={SOLAR_CORE_VERTEX}
+            fragmentShader={SOLAR_CORE_FRAGMENT}
+            uniforms={sunUniforms.core}
           />
-        );
-      })}
+        </mesh>
+
+        <mesh ref={coronaMeshRef} geometry={sharedResources.sunCoronaGeo}>
+          <shaderMaterial
+            vertexShader={SOLAR_CORONA_VERTEX}
+            fragmentShader={SOLAR_CORONA_FRAGMENT}
+            uniforms={sunUniforms.corona}
+            transparent
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      </group>
+
+      {/* Primary Celestial Orbit Pathways (Reused Line instances, zero leaks) */}
+      {topicOrbitLines.map(({ id, line }) => (
+        <primitive key={`orbit-track-${id}`} object={line} />
+      ))}
 
       {/* ── LEVEL 2 & 3: TOPIC PLANETS AND ORBITING PROJECT MOONS ── */}
       {TOPIC_SYSTEMS.map((hub) => {
-        const isHovered = hoveredHubId === hub.id;
+        const pUniforms = planetUniformsMap[hub.id];
+        const moons = MOONS_BY_HUB[hub.id];
+        const moonOrbits = moonOrbitLinesByHub[hub.id];
 
         return (
-          <TopicPlanet
+          <group
             key={hub.id}
-            hub={hub}
-            isHovered={isHovered}
-            onHover={() => setHoveredHubId(hub.id)}
-            onHoverOut={() => setHoveredHubId(null)}
-            topicRef={(el) => {
+            ref={(el) => {
               topicRefs.current[hub.id] = el;
             }}
           >
-            {/* ── LEVEL 3: DELICATE ORBIT TRACKS FOR THIS PLANET'S MOONS ── */}
-            {moonOrbitGeometries
-              .filter((m) => m.parentHubId === hub.id)
-              .map(({ id, geom }) => (
-                <primitive
-                  key={`moon-orbit-track-${id}`}
-                  object={
-                    new THREE.Line(
-                      geom,
-                      new THREE.LineBasicMaterial({
-                        color: new THREE.Color(hub.colorHex),
-                        transparent: true,
-                        opacity: isHovered ? 0.55 : 0.18,
-                        depthWrite: false,
-                      })
-                    )
-                  }
-                />
-              ))}
+            {/* 1. Procedural Planet Solid Sphere */}
+            <mesh
+              ref={(el) => {
+                planetMeshRefs.current[hub.id] = el;
+              }}
+              geometry={sharedResources.planetGeo}
+              onPointerOver={(e) => {
+                e.stopPropagation();
+                playHoverSound();
+                setHoveredHubId(hub.id);
+              }}
+              onPointerOut={() => setHoveredHubId(null)}
+            >
+              <shaderMaterial
+                vertexShader={PLANET_VERTEX}
+                fragmentShader={PLANET_FRAGMENT}
+                uniforms={pUniforms.surface}
+              />
+            </mesh>
 
-            {/* ── LEVEL 3: THE ORBITING PROJECT MOONS ── */}
-            {PROJECT_MOONS.filter((moon) => moon.parentHubId === hub.id).map((moon) => {
-              const isMoonHovered = hoveredProjectId === moon.id;
+            {/* 2. Soft Additive Sun-Aware Fresnel Atmospheric Halo */}
+            <mesh geometry={sharedResources.atmosphereGeo}>
+              <shaderMaterial
+                vertexShader={ATMOSPHERE_VERTEX}
+                fragmentShader={ATMOSPHERE_FRAGMENT}
+                uniforms={pUniforms.atmosphere}
+                transparent
+                blending={THREE.AdditiveBlending}
+                depthWrite={false}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+
+            {/* 3. Translucent Saturnian Planetary Rings (with Planetary Shadow) */}
+            {hub.hasRing && (
+              <mesh
+                geometry={sharedResources.ringGeo}
+                rotation={[Math.PI * 0.38, 0, Math.PI * 0.12]}
+              >
+                <shaderMaterial
+                  vertexShader={RING_VERTEX}
+                  fragmentShader={RING_FRAGMENT}
+                  uniforms={pUniforms.ring}
+                  transparent
+                  depthWrite={false}
+                  side={THREE.DoubleSide}
+                />
+              </mesh>
+            )}
+
+            {/* 4. Reused Delicate Orbit Tracks for This Planet's Moons */}
+            {moonOrbits.map(({ id, line }) => (
+              <primitive key={`moon-orbit-track-${id}`} object={line} />
+            ))}
+
+            {/* 5. Orbiting Project Moons */}
+            {moons.map((moon) => {
+              const mUniforms = moonUniformsMap[moon.id];
 
               return (
-                <MoonOrb
+                <group
                   key={moon.id}
-                  moon={moon}
-                  parentHub={hub}
-                  isHovered={isMoonHovered}
-                  onHover={() => setHoveredProjectId(moon.id)}
-                  onHoverOut={() => setHoveredProjectId(null)}
-                  onSelect={() => onSelectProject(moon.id)}
-                  moonRef={(el) => {
+                  ref={(el) => {
                     moonRefs.current[moon.id] = el;
                   }}
-                />
+                >
+                  {/* Cratered Lunar Regolith Sphere (Fast procedural texture map) */}
+                  <mesh
+                    geometry={sharedResources.moonGeo}
+                    onPointerOver={(e) => {
+                      e.stopPropagation();
+                      playHoverSound();
+                      setHoveredProjectId(moon.id);
+                    }}
+                    onPointerOut={() => setHoveredProjectId(null)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      playSelectSound();
+                      playTransitionSound();
+                      onSelectProject(moon.id);
+                    }}
+                  >
+                    <shaderMaterial
+                      vertexShader={MOON_VERTEX}
+                      fragmentShader={MOON_FRAGMENT}
+                      uniforms={mUniforms}
+                    />
+                  </mesh>
+                </group>
               );
             })}
-          </TopicPlanet>
+          </group>
         );
       })}
     </>
   );
-}
+});
 
 // ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// 5. 360° Orbital Tour Camera Orchestrator
+// 4. 360° Orbital Tour Camera Orchestrator (Zero-Allocation)
 // ---------------------------------------------------------------------------
 
 function TourCameraOrchestrator({
@@ -1042,8 +1142,9 @@ function TourCameraOrchestrator({
   const thetaRef = useRef(0);
   const lastProjectAnnounced = useRef<string | null>(null);
 
-  useFrame((state, delta) => {
+  useFrame((state, rawDelta) => {
     if (isTourActive) {
+      const delta = Math.min(rawDelta, 0.05);
       // 30 seconds per full 360° orbital revolution
       thetaRef.current += (delta * (Math.PI * 2)) / 30;
       if (thetaRef.current >= Math.PI * 2) {
@@ -1055,7 +1156,8 @@ function TourCameraOrchestrator({
       const targetY = 5.0 + 1.4 * Math.cos(thetaRef.current * 2);
       const targetZ = R * Math.cos(thetaRef.current);
 
-      state.camera.position.lerp(new THREE.Vector3(targetX, targetY, targetZ), Math.min(1.0, 4.5 * delta));
+      _tourTargetVec.set(targetX, targetY, targetZ);
+      state.camera.position.lerp(_tourTargetVec, 1 - Math.exp(-4.5 * delta));
       state.camera.lookAt(0, 0, 0);
 
       // Announce premier projects sequentially across the four orbital quadrants
@@ -1081,22 +1183,47 @@ function TourCameraOrchestrator({
 }
 
 // ---------------------------------------------------------------------------
-// 6. Exported PlanetarySolarSystem Component
+// 5. Exported PlanetarySolarSystem Component
 // ---------------------------------------------------------------------------
 
 export interface PlanetarySolarSystemProps {
   onSelectProject: (id: string) => void;
   speedMultiplier?: number;
   isInteractive?: boolean;
+  isInView?: boolean;
 }
 
 export function PlanetarySolarSystem({
   onSelectProject,
   speedMultiplier = 1,
   isInteractive = true,
+  isInView = true,
 }: PlanetarySolarSystemProps) {
-  const [hoveredHubId, setHoveredHubId] = React.useState<string | null>(null);
-  const [hoveredProjectId, setHoveredProjectId] = React.useState<string | null>(null);
+  const [hoveredHubId, setHoveredHubId] = useState<string | null>(null);
+  const [hoveredProjectId, setHoveredProjectId] = useState<string | null>(null);
+  const [isSoftwareGl] = useState<boolean>(() => detectSoftwareWebGL());
+
+  const hoveredHubRef = useRef<string | null>(null);
+  const hoveredProjectRef = useRef<string | null>(null);
+  const labelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const onSelectProjectRef = useRef(onSelectProject);
+
+  hoveredHubRef.current = hoveredHubId;
+  hoveredProjectRef.current = hoveredProjectId;
+  onSelectProjectRef.current = onSelectProject;
+
+  const handleSelectProject = useCallback((id: string) => {
+    onSelectProjectRef.current(id);
+  }, []);
+
+  const bindLabelRef = useCallback((key: string, el: HTMLDivElement | null) => {
+    labelRefs.current[key] = el;
+    if (el && !el.dataset.projectedInit) {
+      el.dataset.projectedInit = "1";
+      el.style.visibility = "hidden";
+      el.style.transform = "translate3d(-9999px, -9999px, 0)";
+    }
+  }, []);
 
   const isSolarTourActive = usePortfolioStore((s) => s.isSolarTourActive);
   const stopSolarTour = usePortfolioStore((s) => s.stopSolarTour);
@@ -1106,7 +1233,7 @@ export function PlanetarySolarSystem({
   const tourStartTimeRef = useRef(0);
   const controlsRef = useRef<any>(null);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (isSolarTourActive) {
       tourStartTimeRef.current = performance.now();
     }
@@ -1125,7 +1252,7 @@ export function PlanetarySolarSystem({
     }
   };
 
-  React.useEffect(() => {
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isSolarTourActive && e.key === "Escape") {
         stopSolarTour();
@@ -1135,36 +1262,56 @@ export function PlanetarySolarSystem({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isSolarTourActive, stopSolarTour]);
 
+  const shouldRenderFrames = isInView && !isMinigameOpen;
+
   return (
     <div
       onWheel={handleWheel}
       onPointerDown={handlePointerDown}
       className="w-full h-full relative cursor-grab active:cursor-grabbing"
     >
-      {/* 360 Tour Active HUD Indicator */}
+      {/* 360 Tour Active HUD Indicator (Sleek translucent obsidian without heavy WebGL backdrop-blur) */}
       {isSolarTourActive && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 rounded-2xl border border-starlight-gold/60 bg-void-card/90 shadow-[0_0_25px_rgba(251,191,36,0.4)] backdrop-blur-xl animate-fade-in pointer-events-auto">
-          <span className="w-2.5 h-2.5 rounded-full bg-starlight-gold animate-ping" />
+        <div
+          className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 rounded-2xl border border-starlight-gold/60 animate-fade-in pointer-events-auto"
+          style={{
+            background: "rgba(8, 12, 28, 0.92)",
+            boxShadow: "0 0 25px rgba(251, 191, 36, 0.35), inset 0 1px 0 rgba(255,255,255,0.14)",
+          }}
+        >
           <span className="font-mono text-xs font-black uppercase tracking-widest text-starlight-gold">
-            360° CELESTIAL ORBIT IN PROGRESS
-            {activeTourProject ? ` // PASSING: ${activeTourProject.name}` : ""}
+            360° Celestial Orbit
+            {activeTourProject ? ` · ${activeTourProject.name}` : ""}
           </span>
           <button
             onClick={(e) => {
               e.stopPropagation();
               stopSolarTour();
             }}
-            className="font-mono text-xs px-2.5 py-1 rounded-lg border border-white/20 bg-white/10 text-slate-300 hover:text-white hover:border-rose-400 hover:bg-rose-500/20 transition-all cursor-pointer"
+            className="font-mono text-xs px-2.5 py-1 rounded-lg border border-white/20 bg-white/10 text-slate-300 hover:text-white hover:border-rose-400 hover:bg-rose-500/20 transition-colors cursor-pointer"
           >
-            [ EXIT TOUR ✕ ]
+            Exit tour
           </button>
         </div>
       )}
 
       <Canvas
-        frameloop={isMinigameOpen ? "never" : "always"}
+        frameloop={shouldRenderFrames ? "always" : "never"}
+        dpr={isSoftwareGl ? 1 : [1, 1.5]}
         camera={{ position: [0, 4.8, 20], fov: 46 }}
-        gl={{ antialias: true, alpha: true }}
+        gl={{
+          antialias: !isSoftwareGl,
+          alpha: true,
+          powerPreference: "high-performance",
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.08,
+          outputColorSpace: THREE.SRGBColorSpace,
+        }}
+        onCreated={({ gl, scene, camera }) => {
+          if (!isSoftwareGl) {
+            gl.compile(scene, camera);
+          }
+        }}
       >
         <OrbitControls
           ref={controlsRef}
@@ -1172,6 +1319,7 @@ export function PlanetarySolarSystem({
           enablePan={false}
           enableRotate={isInteractive}
           enableZoom={isInteractive}
+          enableDamping={!isSoftwareGl}
           minDistance={6}
           maxDistance={38}
           minPolarAngle={0.05}
@@ -1181,13 +1329,129 @@ export function PlanetarySolarSystem({
         <TourCameraOrchestrator isTourActive={isSolarTourActive} />
         <SolarScene
           speedMultiplier={speedMultiplier}
-          hoveredHubId={hoveredHubId}
+          hoveredHubRef={hoveredHubRef}
+          hoveredProjectRef={hoveredProjectRef}
           setHoveredHubId={setHoveredHubId}
-          hoveredProjectId={hoveredProjectId}
           setHoveredProjectId={setHoveredProjectId}
-          onSelectProject={onSelectProject}
+          onSelectProject={handleSelectProject}
+          labelRefs={labelRefs}
         />
       </Canvas>
+
+      {/* GPU-Composited Screen-Space Label Layer (Zero scale() repaints, Zero Drei portals) */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden z-10 select-none">
+        {/* 1. Central Sun Label */}
+        <div
+          ref={(el) => bindLabelRef("sun", el)}
+          className="absolute left-0 top-0 z-10 will-change-transform [contain:layout_style]"
+        >
+          <div className="flex flex-col items-center pointer-events-none">
+            <span
+              className="font-mono text-[10px] font-extrabold text-white tracking-widest px-2.5 py-0.5 rounded-full border border-starlight-gold/65 whitespace-nowrap"
+              style={{
+                background: "rgba(5, 9, 22, 0.90)",
+                boxShadow: "0 0 14px rgba(251, 191, 36, 0.28)",
+              }}
+            >
+              DEVELOPER PORTFOLIO
+            </span>
+            <span className="font-mono text-[8px] text-starlight-gold tracking-widest uppercase mt-0.5">
+              GALACTIC CORE
+            </span>
+          </div>
+        </div>
+
+        {/* 2. Topic Planet Labels */}
+        {TOPIC_SYSTEMS.map((hub) => {
+          const isHubHovered = hoveredHubId === hub.id;
+          return (
+            <div
+              key={`label-hub-${hub.id}`}
+              ref={(el) => bindLabelRef(`hub:${hub.id}`, el)}
+              className="absolute left-0 top-0 z-[15] will-change-transform [contain:layout_style]"
+            >
+              <div
+                className="font-mono text-[9.5px] font-extrabold uppercase tracking-widest px-2.5 py-0.5 rounded-full border whitespace-nowrap pointer-events-none transition-colors duration-150"
+                style={{
+                  color: hub.colorHex,
+                  background: "rgba(5, 9, 22, 0.90)",
+                  borderColor: isHubHovered ? hub.colorHex : `${hub.colorHex}90`,
+                  boxShadow: isHubHovered
+                    ? `0 0 16px ${hub.colorHex}75`
+                    : `0 0 10px ${hub.colorHex}35`,
+                }}
+              >
+                {hub.name}
+              </div>
+            </div>
+          );
+        })}
+
+        {/* 3. Orbiting Project Moon Capsule Labels */}
+        {PROJECT_MOONS.map((moon) => {
+          const hub = HUB_MAP[moon.parentHubId];
+          const isMoonHovered = hoveredProjectId === moon.id;
+          return (
+            <div
+              key={`label-moon-${moon.id}`}
+              ref={(el) => bindLabelRef(`moon:${moon.id}`, el)}
+              className={`absolute left-0 top-0 will-change-transform [contain:layout_style] ${
+                isMoonHovered ? "z-30" : "z-20"
+              }`}
+            >
+              <div
+                data-project-moon={moon.id}
+                onMouseEnter={() => {
+                  playHoverSound();
+                  setHoveredProjectId(moon.id);
+                }}
+                onMouseLeave={() => setHoveredProjectId(null)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  playSelectSound();
+                  playTransitionSound();
+                  onSelectProject(moon.id);
+                }}
+                className={`${
+                  isInteractive ? "pointer-events-auto cursor-pointer" : "pointer-events-none"
+                } transition-transform duration-150 hover:scale-105 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border`}
+                style={{
+                  background: isMoonHovered
+                    ? "rgba(11, 17, 38, 0.95)"
+                    : "rgba(5, 9, 22, 0.88)",
+                  borderColor: isMoonHovered ? hub.colorHex : `${hub.colorHex}75`,
+                  boxShadow: isMoonHovered
+                    ? `0 0 18px ${hub.colorHex}99`
+                    : `0 2px 10px rgba(0,0,0,0.65)`,
+                }}
+              >
+                <span
+                  className="flex items-center justify-center w-4 h-4 rounded-full font-mono text-[8px] font-bold text-white"
+                  style={{
+                    backgroundColor: `${hub.colorHex}40`,
+                    border: `1px solid ${hub.colorHex}`,
+                  }}
+                >
+                  {moon.iconBadge}
+                </span>
+                <span className="font-mono text-[9.5px] font-bold text-white whitespace-nowrap tracking-wide">
+                  {moon.name}
+                </span>
+                {moon.miniTags[0] && (
+                  <span
+                    className="font-mono text-[8px] px-1.5 py-0.5 rounded text-white/90 font-medium"
+                    style={{
+                      backgroundColor: `${hub.colorHex}26`,
+                    }}
+                  >
+                    {moon.miniTags[0]}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
