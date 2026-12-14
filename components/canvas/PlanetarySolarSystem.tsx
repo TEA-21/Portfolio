@@ -3,18 +3,19 @@
 /**
  * components/canvas/PlanetarySolarSystem.tsx
  *
- * High-FPS 3D Hierarchical Solar System Engine with Polished Shaders:
- * - Zero `backdrop-blur` over WebGL: all 18 floating 3D labels use sleek
- *   high-contrast translucent obsidian pills with subtle inner top sheen.
- * - Zero Per-Hover GPU Leaks: all 17 orbital tracks and 4 shared sphere/ring
- *   geometries are memoized once, smoothly damped in a single consolidated
- *   zero-allocation `useFrame` loop, and disposed cleanly on unmount.
- * - Shared Procedural Lunar Regolith Texture: replaces 24 octaves of per-frame
- *   3D simplex noise across the 12 moons with a crisp pre-generated crater map
- *   for a massive fragment-shader speedup and sharper lunar detail.
- * - Subtle Lighting & Glow Polish: wrapped solar starlight + cool cosmic fill,
- *   sun-facing Fresnel atmospheric scatter, planetary shadow attenuation across
- *   Saturnian rings, and smooth time accumulation across speed changes.
+ * Photorealistic Sci-Fi Cinema 3D Hierarchical Solar System Engine (60 FPS Balanced):
+ * - 4-Layer Central Supernova Sun: convective solar granulation + sunspots + Eddington limb
+ *   darkening, chromospheric prominence flare arches, feathered BackSide volumetric corona,
+ *   and camera-aligned optical glow halo with understated 6-point JWST diffraction spikes.
+ * - 5 Distinct Topic Planets with varied scales, authentic axial tilts, analytic surface bump
+ *   relief, Mie/Rayleigh twilight terminators, volcanic nightglow rifts, oceanic night-side
+ *   city lights + independent drifting cloud shell, crystalline polar auroras, and multi-band
+ *   Saturnian/icy ring systems with soft-penumbra planetary shadows.
+ * - 12 Project Moons across 4 procedural tangent-space normal-mapped biomes (Lunar Basalt,
+ *   Cryo-Europa Ice, Sulfur Volcanic Io, Hazy Titan) with parent planetshine & real-time
+ *   planetary eclipse shadow cones.
+ * - GPU-driven comet-tapered orbital wakes & Keplerian interplanetary ecliptic space dust.
+ * - Zero per-frame allocations, clean WebGL disposal, and GPU-composited projected DOM labels.
  */
 
 import React, { useRef, useMemo, useEffect, useState, useCallback } from "react";
@@ -25,28 +26,130 @@ import { ALL_PROJECTS } from "@/lib/projects";
 import { playHoverSound, playSelectSound, playTransitionSound } from "@/lib/audio";
 import { usePortfolioStore, usePortfolioStoreApi } from "@/lib/store";
 import { flightTelemetry, getSolarApproachProgress } from "@/lib/flightTelemetry";
+import { createMoonBiomeAtlas } from "./solar/celestialTextures";
+import {
+  SOLAR_CORE_VERTEX,
+  SOLAR_CORE_FRAGMENT,
+  SOLAR_CORONA_VERTEX,
+  SOLAR_CORONA_FRAGMENT,
+  SOLAR_FLARE_VERTEX,
+  SOLAR_FLARE_FRAGMENT,
+  SOLAR_HALO_VERTEX,
+  SOLAR_HALO_FRAGMENT,
+  PLANET_VERTEX,
+  PLANET_FRAGMENT,
+  PLANET_CLOUDS_VERTEX,
+  PLANET_CLOUDS_FRAGMENT,
+  ATMOSPHERE_VERTEX,
+  ATMOSPHERE_FRAGMENT,
+  RING_VERTEX,
+  RING_FRAGMENT,
+  MOON_VERTEX,
+  MOON_FRAGMENT,
+  ORBIT_WAKE_VERTEX,
+  ORBIT_WAKE_FRAGMENT,
+  ECLIPTIC_DUST_VERTEX,
+  ECLIPTIC_DUST_FRAGMENT,
+} from "./solar/celestialShaders";
 
 // ---------------------------------------------------------------------------
-// 1. Data Definitions
+// 1. Celestial Configuration & Archetype Definitions
 // ---------------------------------------------------------------------------
 
 export interface TopicSystemConfig {
   id: string;
   name: string;
   colorHex: string;
+  sunsetHex: string;
   orbitRadius: number;
   orbitSpeed: number;
   phase: number;
-  planetType: number; // 0: Jovian, 1: Volcanic, 2: Golden Ringed, 3: Oceanic, 4: Crystalline Ice
+  planetType: number; // 0: Jovian, 1: Volcanic, 2: Saturnian Gold, 3: Oceanic Terra, 4: Crystalline Ice
+  radius: number;
+  axialTilt: number; // radians
+  axialRoll: number; // radians
+  spinSpeed: number;
   hasRing?: boolean;
+  ringStyle?: number; // 0: Golden Saturnian, 1: Crystalline Ice
+  hasCloudLayer?: boolean;
 }
 
 export const TOPIC_SYSTEMS: TopicSystemConfig[] = [
-  { id: "ai-agentic",            name: "AI & ML",        colorHex: "#8b5cf6", orbitRadius: 9.6,  orbitSpeed: 0.09, phase: 0,                   planetType: 0 },
-  { id: "systems-optimization",  name: "Systems",        colorHex: "#f43f5e", orbitRadius: 12.6, orbitSpeed: 0.09, phase: (2 * Math.PI) / 5, planetType: 1 },
-  { id: "fullstack-web",         name: "Web Platforms",  colorHex: "#fbbf24", orbitRadius: 10.6, orbitSpeed: 0.09, phase: (4 * Math.PI) / 5, planetType: 2, hasRing: true },
-  { id: "cybersecurity-privacy", name: "Zero-Trust",     colorHex: "#10b981", orbitRadius: 13.6, orbitSpeed: 0.09, phase: (6 * Math.PI) / 5, planetType: 3 },
-  { id: "computer-vision",       name: "Applied Vision", colorHex: "#6366f1", orbitRadius: 11.6, orbitSpeed: 0.09, phase: (8 * Math.PI) / 5, planetType: 4, hasRing: true },
+  {
+    id: "ai-agentic",
+    name: "AI & ML",
+    colorHex: "#8b5cf6",
+    sunsetHex: "#d8b4fe",
+    orbitRadius: 9.6,
+    orbitSpeed: 0.09,
+    phase: 0,
+    planetType: 0,
+    radius: 1.04,
+    axialTilt: 0.14,
+    axialRoll: 0.06,
+    spinSpeed: 0.18,
+  },
+  {
+    id: "systems-optimization",
+    name: "Systems",
+    colorHex: "#f43f5e",
+    sunsetHex: "#fb923c",
+    orbitRadius: 12.6,
+    orbitSpeed: 0.09,
+    phase: (2 * Math.PI) / 5,
+    planetType: 1,
+    radius: 0.74,
+    axialTilt: 0.20,
+    axialRoll: -0.10,
+    spinSpeed: 0.12,
+  },
+  {
+    id: "fullstack-web",
+    name: "Web Platforms",
+    colorHex: "#fbbf24",
+    sunsetHex: "#fde68a",
+    orbitRadius: 10.6,
+    orbitSpeed: 0.09,
+    phase: (4 * Math.PI) / 5,
+    planetType: 2,
+    radius: 0.94,
+    axialTilt: 0.42,
+    axialRoll: 0.14,
+    spinSpeed: 0.20,
+    hasRing: true,
+    ringStyle: 0,
+  },
+  {
+    id: "cybersecurity-privacy",
+    name: "Zero-Trust",
+    colorHex: "#10b981",
+    sunsetHex: "#fdba74",
+    orbitRadius: 13.6,
+    orbitSpeed: 0.09,
+    phase: (6 * Math.PI) / 5,
+    planetType: 3,
+    radius: 0.82,
+    axialTilt: 0.36,
+    axialRoll: -0.08,
+    spinSpeed: 0.15,
+    hasCloudLayer: true,
+  },
+  {
+    id: "computer-vision",
+    name: "Applied Vision",
+    colorHex: "#6366f1",
+    sunsetHex: "#93c5fd",
+    orbitRadius: 11.6,
+    orbitSpeed: 0.09,
+    phase: (8 * Math.PI) / 5,
+    planetType: 4,
+    radius: 0.86,
+    axialTilt: 0.49,
+    axialRoll: 0.16,
+    spinSpeed: 0.16,
+    hasRing: true,
+    ringStyle: 1,
+  },
 ];
 
 export interface ProjectMoonConfig {
@@ -57,32 +160,35 @@ export interface ProjectMoonConfig {
   orbitSpeed: number;
   inclination: number;
   phase: number;
+  radius: number;
+  biome: number; // 0: Lunar Basalt, 1: Cryo-Europa Ice, 2: Sulfur Volcanic Io, 3: Hazy Titan
+  spinSpeed: number;
   iconBadge: string;
   miniTags: string[];
 }
 
 export const PROJECT_MOONS: ProjectMoonConfig[] = [
   // AI & ML (Parent: ai-agentic, Color: Nebula Violet)
-  { id: "teachercopilot",    name: "TeacherCopilot",        parentHubId: "ai-agentic",            orbitRadius: 2.15, orbitSpeed: 0.65, inclination: 0.15, phase: 0.2, iconBadge: "AI", miniTags: ["Next.js", "GPT"] },
-  { id: "parleylab",         name: "ParleyLab",             parentHubId: "ai-agentic",            orbitRadius: 2.95, orbitSpeed: 0.50, inclination: -0.15, phase: 2.3, iconBadge: "RL", miniTags: ["PPO", "FastAPI"] },
-  { id: "local-llm",         name: "Colibri MoE",           parentHubId: "ai-agentic",            orbitRadius: 3.75, orbitSpeed: 0.38, inclination: 0.20, phase: 4.4, iconBadge: "C++", miniTags: ["Qwen27B", "NVMe"] },
+  { id: "teachercopilot",    name: "TeacherCopilot",        parentHubId: "ai-agentic",            orbitRadius: 2.25, orbitSpeed: 0.65, inclination: 0.15,  phase: 0.2, radius: 0.30, biome: 1, spinSpeed: 0.34, iconBadge: "AI",  miniTags: ["Next.js", "GPT"] },
+  { id: "parleylab",         name: "ParleyLab",             parentHubId: "ai-agentic",            orbitRadius: 3.05, orbitSpeed: 0.50, inclination: -0.15, phase: 2.3, radius: 0.37, biome: 3, spinSpeed: 0.24, iconBadge: "RL",  miniTags: ["PPO", "FastAPI"] },
+  { id: "local-llm",         name: "Colibri MoE",           parentHubId: "ai-agentic",            orbitRadius: 3.85, orbitSpeed: 0.38, inclination: 0.20,  phase: 4.4, radius: 0.33, biome: 0, spinSpeed: 0.29, iconBadge: "C++", miniTags: ["Qwen27B", "NVMe"] },
 
   // Systems (Parent: systems-optimization, Color: Cosmic Crimson)
-  { id: "shadowos",          name: "ShadowOS",              parentHubId: "systems-optimization",  orbitRadius: 2.35, orbitSpeed: 0.60, inclination: 0.22, phase: 0.5, iconBadge: "RS", miniTags: ["MicroVM", "MCP"] },
-  { id: "projectparrot",     name: "Project Parrot",        parentHubId: "systems-optimization",  orbitRadius: 3.35, orbitSpeed: 0.42, inclination: -0.20, phase: 3.5, iconBadge: "C", miniTags: ["ESP32", "SLM"] },
+  { id: "shadowos",          name: "ShadowOS",              parentHubId: "systems-optimization",  orbitRadius: 2.30, orbitSpeed: 0.60, inclination: 0.22,  phase: 0.5, radius: 0.36, biome: 2, spinSpeed: 0.32, iconBadge: "RS",  miniTags: ["MicroVM", "MCP"] },
+  { id: "projectparrot",     name: "Project Parrot",        parentHubId: "systems-optimization",  orbitRadius: 3.30, orbitSpeed: 0.42, inclination: -0.20, phase: 3.5, radius: 0.28, biome: 0, spinSpeed: 0.26, iconBadge: "C",   miniTags: ["ESP32", "SLM"] },
 
-  // Web Platforms (Parent: fullstack-web, Color: Starlight Gold)
-  { id: "mpmc-project",      name: "Edge-AI Smart Parking", parentHubId: "fullstack-web",         orbitRadius: 2.35, orbitSpeed: 0.58, inclination: 0.14, phase: 1.5, iconBadge: "PY", miniTags: ["YOLOv8", "Li-Fi"] },
-  { id: "aela-security",     name: "AELA Cloud Security",   parentHubId: "fullstack-web",         orbitRadius: 3.35, orbitSpeed: 0.44, inclination: -0.18, phase: 4.0, iconBadge: "AWS", miniTags: ["IAM JIT", "LSTM"] },
+  // Web Platforms (Parent: fullstack-web, Color: Starlight Gold — moons clear outer golden ring)
+  { id: "mpmc-project",      name: "Edge-AI Smart Parking", parentHubId: "fullstack-web",         orbitRadius: 2.55, orbitSpeed: 0.56, inclination: 0.14,  phase: 1.5, radius: 0.35, biome: 3, spinSpeed: 0.28, iconBadge: "PY",  miniTags: ["YOLOv8", "Li-Fi"] },
+  { id: "aela-security",     name: "AELA Cloud Security",   parentHubId: "fullstack-web",         orbitRadius: 3.50, orbitSpeed: 0.42, inclination: -0.18, phase: 4.0, radius: 0.30, biome: 1, spinSpeed: 0.31, iconBadge: "AWS", miniTags: ["IAM JIT", "LSTM"] },
 
   // Security (Parent: cybersecurity-privacy, Color: Celestial Emerald)
-  { id: "civicguard",        name: "CivicGuard",            parentHubId: "cybersecurity-privacy", orbitRadius: 2.15, orbitSpeed: 0.65, inclination: -0.15, phase: 0.8, iconBadge: "ZK", miniTags: ["WebAuthn", "WASM"] },
-  { id: "zerotrust-finance", name: "ZeroTrust Finance",     parentHubId: "cybersecurity-privacy", orbitRadius: 2.95, orbitSpeed: 0.48, inclination: 0.20, phase: 2.9, iconBadge: "FL", miniTags: ["Flutter", "Prisma"] },
-  { id: "privguardweb",      name: "PrivGuard Web",         parentHubId: "cybersecurity-privacy", orbitRadius: 3.75, orbitSpeed: 0.36, inclination: -0.12, phase: 4.8, iconBadge: "JS", miniTags: ["CORS", "Audit"] },
+  { id: "civicguard",        name: "CivicGuard",            parentHubId: "cybersecurity-privacy", orbitRadius: 2.18, orbitSpeed: 0.65, inclination: -0.15, phase: 0.8, radius: 0.34, biome: 0, spinSpeed: 0.27, iconBadge: "ZK",  miniTags: ["WebAuthn", "WASM"] },
+  { id: "zerotrust-finance", name: "ZeroTrust Finance",     parentHubId: "cybersecurity-privacy", orbitRadius: 2.98, orbitSpeed: 0.48, inclination: 0.20,  phase: 2.9, radius: 0.31, biome: 1, spinSpeed: 0.35, iconBadge: "FL",  miniTags: ["Flutter", "Prisma"] },
+  { id: "privguardweb",      name: "PrivGuard Web",         parentHubId: "cybersecurity-privacy", orbitRadius: 3.78, orbitSpeed: 0.36, inclination: -0.12, phase: 4.8, radius: 0.27, biome: 2, spinSpeed: 0.25, iconBadge: "JS",  miniTags: ["CORS", "Audit"] },
 
-  // Applied Vision (Parent: computer-vision, Color: Pulsar Indigo)
-  { id: "dryaf",             name: "DryAF Oasis",           parentHubId: "computer-vision",       orbitRadius: 2.35, orbitSpeed: 0.58, inclination: 0.18, phase: 0.9, iconBadge: "CV", miniTags: ["Canvas CV", "Live"] },
-  { id: "mrz-read",          name: "MRZ Read",              parentHubId: "computer-vision",       orbitRadius: 3.35, orbitSpeed: 0.44, inclination: -0.16, phase: 3.7, iconBadge: "OCR", miniTags: ["OpenCV", "OMR"] },
+  // Applied Vision (Parent: computer-vision, Color: Pulsar Indigo — moons clear ice ring)
+  { id: "dryaf",             name: "DryAF Oasis",           parentHubId: "computer-vision",       orbitRadius: 2.38, orbitSpeed: 0.58, inclination: 0.18,  phase: 0.9, radius: 0.35, biome: 1, spinSpeed: 0.30, iconBadge: "CV",  miniTags: ["Canvas CV", "Live"] },
+  { id: "mrz-read",          name: "MRZ Read",              parentHubId: "computer-vision",       orbitRadius: 3.38, orbitSpeed: 0.44, inclination: -0.16, phase: 3.7, radius: 0.30, biome: 3, spinSpeed: 0.24, iconBadge: "OCR", miniTags: ["OpenCV", "OMR"] },
 ];
 
 // Pre-grouped moons by parent hub so JSX never filters arrays on render
@@ -105,122 +211,115 @@ const HUB_MAP: Record<string, TopicSystemConfig> = TOPIC_SYSTEMS.reduce(
 // Reusable module-level vectors to eliminate per-frame allocations
 const _tourTargetVec = new THREE.Vector3();
 const _projVec = new THREE.Vector3();
+const _approachTargetVec = new THREE.Vector3();
 
-// Helper to generate circular line points in 3D
-function createCirclePoints(radius: number, segments = 96): THREE.Vector3[] {
-  const pts: THREE.Vector3[] = [];
-  for (let i = 0; i <= segments; i++) {
-    const theta = (i / segments) * Math.PI * 2;
-    pts.push(new THREE.Vector3(radius * Math.cos(theta), 0, radius * Math.sin(theta)));
-  }
-  return pts;
-}
+// ---------------------------------------------------------------------------
+// 2. Procedural Geometry Helpers (Orbits with Wake Angle, Solar Flares, Ecliptic Dust)
+// ---------------------------------------------------------------------------
 
-// Helper to generate tilted elliptical moon orbit points
-function createTiltedMoonOrbitPoints(radius: number, inclination: number, segments = 64): THREE.Vector3[] {
-  const pts: THREE.Vector3[] = [];
+function createOrbitWakeGeometry(
+  radius: number,
+  inclination: number,
+  segments: number
+): THREE.BufferGeometry {
+  const positions = new Float32Array((segments + 1) * 3);
+  const angles = new Float32Array(segments + 1);
   const sinInc = Math.sin(inclination);
   const cosInc = Math.cos(inclination);
+
   for (let i = 0; i <= segments; i++) {
     const theta = (i / segments) * Math.PI * 2;
-    const x = radius * Math.cos(theta);
-    const y = radius * Math.sin(theta) * sinInc;
-    const z = radius * Math.sin(theta) * cosInc;
-    pts.push(new THREE.Vector3(x, y, z));
+    const sinT = Math.sin(theta);
+    positions[i * 3] = radius * Math.cos(theta);
+    positions[i * 3 + 1] = radius * sinT * sinInc;
+    positions[i * 3 + 2] = radius * sinT * cosInc;
+    angles[i] = theta;
   }
-  return pts;
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute("a_angle", new THREE.BufferAttribute(angles, 1));
+  return geom;
 }
 
-/**
- * Generates a crisp procedural lunar regolith & crater texture once on an offscreen
- * HTML5 Canvas (zero external assets). Replaces expensive multi-octave 3D simplex
- * noise evaluated per pixel across all 12 moons with a single fast texture sample.
- */
-function createLunarRegolithTexture(): THREE.CanvasTexture {
-  const width = 512;
-  const height = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
+// Builds curved magnetic plasma prominence arches rising from active solar latitudes
+function createSolarProminenceGeometries(sunRadius: number): Array<{ geom: THREE.TubeGeometry; phase: number }> {
+  const specs = [
+    { lat: 0.32, lon: 0.45, span: 0.58, height: 0.48, tilt: 0.22, thickness: 0.052, phase: 0.0 },
+    { lat: -0.26, lon: 2.15, span: 0.50, height: 0.40, tilt: -0.28, thickness: 0.044, phase: 0.22 },
+    { lat: 0.42, lon: 3.70, span: 0.64, height: 0.54, tilt: 0.16, thickness: 0.056, phase: 0.48 },
+    { lat: -0.36, lon: 5.05, span: 0.46, height: 0.36, tilt: 0.34, thickness: 0.040, phase: 0.73 },
+    { lat: 0.12, lon: 1.32, span: 0.44, height: 0.34, tilt: -0.18, thickness: 0.038, phase: 0.91 },
+  ];
 
-  if (ctx) {
-    // Base neutral lunar basalt gradient
-    ctx.fillStyle = "#8a909e";
-    ctx.fillRect(0, 0, width, height);
+  const toSphere = (lat: number, lon: number, r: number) =>
+    new THREE.Vector3(
+      r * Math.cos(lat) * Math.cos(lon),
+      r * Math.sin(lat),
+      r * Math.cos(lat) * Math.sin(lon)
+    );
 
-    // Deterministic PRNG for consistent crater distribution
-    let seed = 42197;
-    const rand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
+  return specs.map((s) => {
+    const p0 = toSphere(s.lat - s.tilt * 0.25, s.lon - s.span * 0.5, sunRadius * 0.96);
+    const p1 = toSphere(s.lat + s.tilt * 0.15, s.lon - s.span * 0.24, sunRadius + s.height * 0.76);
+    const p2 = toSphere(s.lat + s.tilt * 0.28, s.lon, sunRadius + s.height);
+    const p3 = toSphere(s.lat + s.tilt * 0.10, s.lon + s.span * 0.24, sunRadius + s.height * 0.74);
+    const p4 = toSphere(s.lat - s.tilt * 0.22, s.lon + s.span * 0.5, sunRadius * 0.96);
 
-    // Subtle dark basalt maria basins
-    for (let i = 0; i < 18; i++) {
-      const cx = rand() * width;
-      const cy = rand() * height;
-      const r = 24 + rand() * 52;
-      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-      grad.addColorStop(0, "rgba(42, 48, 62, 0.42)");
-      grad.addColorStop(0.65, "rgba(56, 62, 78, 0.20)");
-      grad.addColorStop(1, "rgba(138, 144, 158, 0)");
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3, p4]);
+    const geom = new THREE.TubeGeometry(curve, 28, s.thickness, 8, false);
+    return { geom, phase: s.phase };
+  });
+}
 
-    // Crisp multi-scale impact craters with bright outer rims and shadowed floors
-    for (let i = 0; i < 110; i++) {
-      const cx = rand() * width;
-      const cy = 12 + rand() * (height - 24);
-      const r = i < 16 ? 10 + rand() * 16 : 2.5 + rand() * 7.5;
+// Builds a single GPU-animated Keplerian ecliptic space dust & outer micro-asteroid cloud
+function createEclipticDustGeometry(count: number): THREE.BufferGeometry {
+  const positions = new Float32Array(count * 3);
+  const orbitRadius = new Float32Array(count);
+  const angle = new Float32Array(count);
+  const speed = new Float32Array(count);
+  const height = new Float32Array(count);
+  const size = new Float32Array(count);
+  const seed = new Float32Array(count);
 
-      // Wrap horizontally at seam edges for seamless spherical UVs
-      const offsets = cx < r + 4 ? [0, width] : cx > width - r - 4 ? [0, -width] : [0];
-      for (const ox of offsets) {
-        const px = cx + ox;
+  let s = 88421;
+  const rand = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
 
-        // Subtle luminous ejecta rim
-        const rimGrad = ctx.createRadialGradient(px, cy, r * 0.72, px, cy, r * 1.25);
-        rimGrad.addColorStop(0, "rgba(218, 224, 238, 0.34)");
-        rimGrad.addColorStop(0.55, "rgba(205, 212, 228, 0.16)");
-        rimGrad.addColorStop(1, "rgba(138, 144, 158, 0)");
-        ctx.fillStyle = rimGrad;
-        ctx.beginPath();
-        ctx.arc(px, cy, r * 1.25, 0, Math.PI * 2);
-        ctx.fill();
+  for (let i = 0; i < count; i++) {
+    // 55% dispersed across planetary ecliptic, 45% subtle outer Kuiper/asteroid ring
+    const isOuterBelt = i >= count * 0.55;
+    const r = isOuterBelt
+      ? 14.8 + rand() * 4.8 + (rand() - 0.5) * 0.8
+      : 3.8 + rand() * 11.4;
+    const th = rand() * Math.PI * 2;
+    const ySpread = isOuterBelt ? 1.15 : 0.72;
+    const y = (rand() + rand() - 1.0) * ySpread;
 
-        // Crater depression bowl
-        const bowlGrad = ctx.createRadialGradient(px - r * 0.15, cy - r * 0.15, r * 0.05, px, cy, r);
-        bowlGrad.addColorStop(0, "rgba(52, 56, 68, 0.58)");
-        bowlGrad.addColorStop(0.78, "rgba(68, 74, 88, 0.40)");
-        bowlGrad.addColorStop(1, "rgba(180, 188, 206, 0.22)");
-        ctx.fillStyle = bowlGrad;
-        ctx.beginPath();
-        ctx.arc(px, cy, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    positions[i * 3] = r * Math.cos(th);
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = r * Math.sin(th);
 
-    // Fine mineral dust speckles
-    for (let i = 0; i < 380; i++) {
-      const sx = rand() * width;
-      const sy = rand() * height;
-      const bright = rand() > 0.5;
-      ctx.fillStyle = bright ? "rgba(235, 240, 255, 0.18)" : "rgba(35, 40, 52, 0.22)";
-      ctx.fillRect(sx, sy, 1.5, 1.5);
-    }
+    orbitRadius[i] = r;
+    angle[i] = th;
+    // Keplerian differential speed (inner dust drifts gently faster than outer belt)
+    speed[i] = (0.34 / Math.pow(r, 0.72)) * (0.85 + rand() * 0.35);
+    height[i] = y;
+    size[i] = isOuterBelt ? 0.85 + rand() * 1.45 : 0.65 + rand() * 1.15;
+    seed[i] = rand();
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute("a_orbitRadius", new THREE.BufferAttribute(orbitRadius, 1));
+  geom.setAttribute("a_angle", new THREE.BufferAttribute(angle, 1));
+  geom.setAttribute("a_speed", new THREE.BufferAttribute(speed, 1));
+  geom.setAttribute("a_height", new THREE.BufferAttribute(height, 1));
+  geom.setAttribute("a_size", new THREE.BufferAttribute(size, 1));
+  geom.setAttribute("a_seed", new THREE.BufferAttribute(seed, 1));
+  return geom;
 }
 
 // Detect software WebGL once (never from user agent)
@@ -239,413 +338,6 @@ function detectSoftwareWebGL(): boolean {
     return false;
   }
 }
-
-// ---------------------------------------------------------------------------
-// 2. Optimized & Visually Polished GLSL Shaders
-// ---------------------------------------------------------------------------
-
-// Fast, smooth 3D Gradient/Value Noise (~2.5x lighter per pixel than 3D Simplex while remaining seam-free)
-const FAST_NOISE_3D_GLSL = `
-float hash3(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.yzx + 33.33);
-  return fract((p.x + p.y) * p.z);
-}
-
-float vnoise(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  vec3 u = f * f * (3.0 - 2.0 * f);
-
-  float n000 = hash3(i + vec3(0.0, 0.0, 0.0));
-  float n100 = hash3(i + vec3(1.0, 0.0, 0.0));
-  float n010 = hash3(i + vec3(0.0, 1.0, 0.0));
-  float n110 = hash3(i + vec3(1.0, 1.0, 0.0));
-  float n001 = hash3(i + vec3(0.0, 0.0, 1.0));
-  float n101 = hash3(i + vec3(1.0, 0.0, 1.0));
-  float n011 = hash3(i + vec3(0.0, 1.0, 1.0));
-  float n111 = hash3(i + vec3(1.0, 1.0, 1.0));
-
-  float nx00 = mix(n000, n100, u.x);
-  float nx10 = mix(n010, n110, u.x);
-  float nx01 = mix(n001, n101, u.x);
-  float nx11 = mix(n011, n111, u.x);
-
-  float nxy0 = mix(nx00, nx10, u.y);
-  float nxy1 = mix(nx01, nx11, u.y);
-
-  return mix(nxy0, nxy1, u.z) * 2.0 - 1.0;
-}
-`;
-
-// A. Central Sun: Convective Solar Plasma Core Shader (Polished limb darkening & incandescent core)
-const SOLAR_CORE_VERTEX = `
-varying vec3 vNormal;
-varying vec3 vPosition;
-varying vec3 vViewDir;
-
-void main() {
-  vNormal = normalize(normalMatrix * normal);
-  vPosition = position;
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  vViewDir = normalize(-mvPosition.xyz);
-  gl_Position = projectionMatrix * mvPosition;
-}
-`;
-
-const SOLAR_CORE_FRAGMENT = `
-uniform float u_time;
-varying vec3 vNormal;
-varying vec3 vPosition;
-varying vec3 vViewDir;
-${FAST_NOISE_3D_GLSL}
-
-void main() {
-  vec3 p = normalize(vPosition);
-
-  // Convective solar plasma granulation (2 crisp animated octaves + fine shimmer)
-  float n1 = vnoise(p * 4.2 + vec3(0.0, u_time * 0.14, u_time * 0.08));
-  float n2 = vnoise(p * 9.5 - vec3(u_time * 0.20, 0.0, u_time * 0.12));
-  float n3 = vnoise(p * 18.0 + vec3(u_time * 0.26));
-
-  float plasma = (n1 * 0.54 + n2 * 0.32 + n3 * 0.14) * 0.5 + 0.5;
-
-  // Physical limb darkening + radiant core bloom
-  float NdotV = max(dot(vNormal, vViewDir), 0.0);
-  float limb = pow(NdotV, 0.62);
-  float edgeFlame = pow(1.0 - NdotV, 2.8);
-
-  vec3 deepAmber = vec3(0.90, 0.26, 0.04);
-  vec3 starlightGold = vec3(1.0, 0.78, 0.20);
-  vec3 coreWhite = vec3(1.0, 0.98, 0.92);
-  vec3 violetChromosphere = vec3(0.74, 0.46, 1.0);
-
-  vec3 col = mix(deepAmber, starlightGold, smoothstep(0.24, 0.60, plasma));
-  col = mix(col, coreWhite, smoothstep(0.60, 0.88, plasma));
-  col += coreWhite * pow(limb, 3.2) * 0.48;
-  col += mix(starlightGold, violetChromosphere, 0.35) * edgeFlame * 0.55;
-
-  gl_FragColor = vec4(col * (0.88 + 0.34 * limb), 1.0);
-}
-`;
-
-// B. Central Sun: Volumetric Soft Additive Corona Shader
-const SOLAR_CORONA_VERTEX = `
-varying vec3 vNormal;
-varying vec3 vPosition;
-varying vec3 vViewDir;
-
-void main() {
-  vNormal = normalize(normalMatrix * normal);
-  vPosition = position;
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  vViewDir = normalize(-mvPosition.xyz);
-  gl_Position = projectionMatrix * mvPosition;
-}
-`;
-
-const SOLAR_CORONA_FRAGMENT = `
-uniform float u_time;
-varying vec3 vNormal;
-varying vec3 vPosition;
-varying vec3 vViewDir;
-${FAST_NOISE_3D_GLSL}
-
-void main() {
-  float NdotV = abs(dot(vNormal, vViewDir));
-  float rim = pow(1.0 - NdotV, 2.9);
-
-  vec3 p = normalize(vPosition);
-  float flares = vnoise(p * 4.8 + vec3(0.0, u_time * 0.26, u_time * 0.08)) * 0.28 + 0.78;
-
-  vec3 innerGold = vec3(1.0, 0.80, 0.26);
-  vec3 outerViolet = vec3(0.64, 0.38, 1.0);
-
-  vec3 coronaCol = mix(outerViolet, innerGold, pow(rim, 0.55));
-  float alpha = rim * flares * 0.76;
-
-  gl_FragColor = vec4(coronaCol * 1.75, alpha);
-}
-`;
-
-// C. Topic Planet Procedural Shaders (Optimized Noise + Wrapped Solar & Cosmic Rim Lighting)
-const PLANET_VERTEX = `
-varying vec3 vNormal;
-varying vec3 vPosition;
-varying vec3 vViewDir;
-varying vec3 vWorldNormal;
-
-void main() {
-  vNormal = normalize(normalMatrix * normal);
-  vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
-  vPosition = position;
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  vViewDir = normalize(-mvPosition.xyz);
-  gl_Position = projectionMatrix * mvPosition;
-}
-`;
-
-const PLANET_FRAGMENT = `
-uniform float u_time;
-uniform vec3 u_color;
-uniform float u_type; // 0: Jovian, 1: Volcanic, 2: Golden, 3: Oceanic, 4: Ice
-uniform float u_hover;
-uniform vec3 u_planetWorldPos;
-
-varying vec3 vNormal;
-varying vec3 vPosition;
-varying vec3 vViewDir;
-varying vec3 vWorldNormal;
-${FAST_NOISE_3D_GLSL}
-
-void main() {
-  vec3 p = normalize(vPosition);
-
-  // Direction to central starlight at world [0, 0, 0]
-  vec3 lightDir = normalize(-u_planetWorldPos);
-  float rawNdotL = dot(vWorldNormal, lightDir);
-  // Soft wrapped terminator so lit hemisphere feels rich and night side holds depth
-  float sunLight = smoothstep(-0.22, 0.92, rawNdotL);
-  float diffuse = sunLight * 0.86 + 0.22;
-  float specMask = 0.28;
-  float emissiveBoost = 0.0;
-
-  vec3 surfaceColor = u_color;
-
-  // Type 0: AI & ML (Jovian Gas Giant with turbulent latitudinal cloud belts)
-  if (u_type < 0.5) {
-    float swirl = vnoise(p * 4.5 + vec3(u_time * 0.05, 0.0, 0.0));
-    float bands = sin(p.y * 23.0 + swirl * 3.1);
-    float storms = vnoise(p * 8.5 + vec3(0.0, u_time * 0.04, 0.0));
-
-    vec3 deepViolet = vec3(0.16, 0.05, 0.36);
-    vec3 midViolet = u_color;
-    vec3 mistIvory = vec3(0.94, 0.88, 1.0);
-
-    surfaceColor = mix(deepViolet, midViolet, smoothstep(-0.58, 0.42, bands));
-    surfaceColor = mix(surfaceColor, mistIvory, smoothstep(0.32, 0.82, storms * bands));
-    specMask = 0.22;
-  }
-  // Type 1: Systems (Volcanic / Tectonic Planet with glowing molten magma rifts)
-  else if (u_type < 1.5) {
-    float rifts = abs(vnoise(p * 6.8));
-    float pulse = sin(u_time * 2.1 + p.x * 7.0) * 0.18 + 0.84;
-
-    vec3 darkBasalt = vec3(0.10, 0.09, 0.12);
-    vec3 magmaCrimson = u_color * 1.35;
-    vec3 whiteHotCore = vec3(1.0, 0.94, 0.68);
-
-    float lavaIntensity = smoothstep(0.22, 0.02, rifts) * pulse;
-    vec3 lavaColor = mix(magmaCrimson, whiteHotCore, lavaIntensity * 0.62);
-    surfaceColor = mix(darkBasalt, lavaColor, lavaIntensity);
-    emissiveBoost = lavaIntensity * 1.15;
-    specMask = mix(0.26, 0.05, lavaIntensity);
-  }
-  // Type 2: Web Platforms (Saturnian Gas Giant with silky golden laminar bands)
-  else if (u_type < 2.5) {
-    float flow = vnoise(p * 3.4 + vec3(0.0, u_time * 0.03, 0.0));
-    float latBands = sin(p.y * 27.0 + flow * 1.7);
-    vec3 deepAmber = vec3(0.54, 0.24, 0.06);
-    vec3 gold = u_color;
-    vec3 paleCream = vec3(1.0, 0.96, 0.84);
-
-    surfaceColor = mix(deepAmber, gold, smoothstep(-0.78, 0.30, latBands));
-    surfaceColor = mix(surfaceColor, paleCream, smoothstep(0.30, 0.88, latBands));
-    specMask = 0.30;
-  }
-  // Type 3: Zero-Trust Security (Oceanic Cyber World with sapphire seas & emerald continents)
-  else if (u_type < 3.5) {
-    float landNoise = vnoise(p * 3.6);
-    float clouds = vnoise(p * 6.2 + vec3(u_time * 0.07, 0.0, 0.0));
-
-    vec3 oceanBlue = vec3(0.02, 0.24, 0.36);
-    vec3 landEmerald = u_color;
-    vec3 cloudWhite = vec3(0.95, 0.99, 1.0);
-
-    float isLand = smoothstep(0.03, 0.10, landNoise);
-    vec3 landShade = mix(landEmerald * 0.72, landEmerald * 1.22, smoothstep(0.06, 0.52, landNoise));
-    surfaceColor = mix(oceanBlue, landShade, isLand);
-
-    float cloudAlpha = smoothstep(0.22, 0.64, clouds) * 0.68;
-    surfaceColor = mix(surfaceColor, cloudWhite, cloudAlpha);
-    // Oceans reflect crisp solar specular glints
-    specMask = mix(0.55, 0.18, isLand) * (1.0 - cloudAlpha * 0.6);
-  }
-  // Type 4: Applied Vision (Crystalline Ice World with polar ice caps & azure rifts)
-  else {
-    float iceNoise = vnoise(p * 5.0);
-    vec3 deepAzure = vec3(0.11, 0.16, 0.46);
-    vec3 iceIndigo = u_color;
-    vec3 polarFrost = vec3(0.92, 0.96, 1.0);
-
-    surfaceColor = mix(deepAzure, iceIndigo, smoothstep(-0.42, 0.48, iceNoise));
-    float capMask = smoothstep(0.46, 0.78, abs(p.y));
-    surfaceColor = mix(surfaceColor, polarFrost, capMask);
-    specMask = mix(0.42, 0.62, capMask);
-  }
-
-  // Warm starlight tint on day side, cool cosmic nebula fill on night side
-  vec3 warmSunTint = vec3(1.04, 0.98, 0.90);
-  vec3 coolCosmicFill = vec3(0.22, 0.25, 0.42);
-  vec3 lighting = mix(coolCosmicFill, warmSunTint, sunLight) * diffuse + vec3(emissiveBoost);
-
-  // Specular starlight glint
-  vec3 halfVec = normalize(lightDir + vViewDir);
-  float spec = pow(max(dot(vWorldNormal, halfVec), 0.0), 22.0) * specMask * sunLight;
-
-  // Integrated sun-boosted surface Fresnel limb glow
-  float NdotV = abs(dot(vNormal, vViewDir));
-  float surfaceRim = pow(1.0 - NdotV, 3.0) * (0.36 + 0.34 * sunLight);
-
-  vec3 finalColor = surfaceColor * lighting + vec3(1.0, 0.97, 0.90) * spec + u_color * surfaceRim;
-
-  // Smooth hover illumination boost
-  finalColor *= (1.0 + u_hover * 0.42);
-
-  gl_FragColor = vec4(finalColor, 1.0);
-}
-`;
-
-// D. Soft Additive Fresnel Atmosphere Shader (Sun-Aware Crescent Glow)
-const ATMOSPHERE_VERTEX = `
-varying vec3 vNormal;
-varying vec3 vViewDir;
-varying vec3 vWorldNormal;
-
-void main() {
-  vNormal = normalize(normalMatrix * normal);
-  vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  vViewDir = normalize(-mvPosition.xyz);
-  gl_Position = projectionMatrix * mvPosition;
-}
-`;
-
-const ATMOSPHERE_FRAGMENT = `
-uniform vec3 u_color;
-uniform float u_hover;
-uniform vec3 u_planetWorldPos;
-varying vec3 vNormal;
-varying vec3 vViewDir;
-varying vec3 vWorldNormal;
-
-void main() {
-  float NdotV = abs(dot(vNormal, vViewDir));
-  float rim = pow(1.0 - NdotV, 3.3);
-
-  // Emphasize atmospheric scattering on the sunlit hemisphere while keeping full cosmic halo
-  vec3 lightDir = normalize(-u_planetWorldPos);
-  float sunScatter = smoothstep(-0.35, 0.85, dot(vWorldNormal, lightDir));
-
-  vec3 glowColor = mix(u_color, vec3(1.0, 0.97, 0.92), sunScatter * 0.18) * (1.25 + u_hover * 0.65);
-  float alpha = rim * (0.48 + sunScatter * 0.34 + u_hover * 0.32);
-
-  gl_FragColor = vec4(glowColor, alpha);
-}
-`;
-
-// E. Translucent Planetary Rings Shader (with Soft Planetary Shadow Attenuation)
-const RING_VERTEX = `
-varying vec2 vUv;
-varying vec3 vWorldPosition;
-
-void main() {
-  vUv = uv;
-  vec4 worldPos = modelMatrix * vec4(position, 1.0);
-  vWorldPosition = worldPos.xyz;
-  gl_Position = projectionMatrix * viewMatrix * worldPos;
-}
-`;
-
-const RING_FRAGMENT = `
-uniform vec3 u_color;
-uniform vec3 u_planetWorldPos;
-varying vec2 vUv;
-varying vec3 vWorldPosition;
-
-void main() {
-  vec2 p = vUv - 0.5;
-  float r = length(p) * 2.0;
-
-  // Fine multi-band concentric ice & dust structure
-  float bands = (sin(r * 52.0) * 0.5 + 0.5) * 0.72 + (sin(r * 118.0) * 0.5 + 0.5) * 0.28;
-  // Cassini division gap
-  float cassini = smoothstep(0.015, 0.055, abs(r - 0.68));
-  // Smooth inner and outer rim boundary falloffs
-  float edge = smoothstep(0.38, 0.48, r) * smoothstep(1.0, 0.87, r);
-
-  // Soft shadow cast by the planet onto the back side of its ring away from the Sun
-  vec3 sunDir = normalize(-u_planetWorldPos);
-  vec3 relPos = vWorldPosition - u_planetWorldPos;
-  float alongSun = dot(relPos, sunDir);
-  float perpDist = length(relPos - sunDir * alongSun);
-  float behindPlanet = smoothstep(0.0, -0.42, alongSun);
-  float inShadow = behindPlanet * smoothstep(0.88, 0.56, perpDist);
-  float shadowFactor = mix(1.0, 0.38, inShadow);
-
-  float alpha = bands * cassini * edge * 0.78;
-  vec3 ringCol = mix(u_color, vec3(1.0, 0.96, 0.88), bands * 0.48) * 1.35 * shadowFactor;
-
-  gl_FragColor = vec4(ringCol, alpha);
-}
-`;
-
-// F. Moon Surface Shader (Single Texture Fetch + Real-Time Solar & Parent Rim Lighting)
-const MOON_VERTEX = `
-varying vec2 vUv;
-varying vec3 vNormal;
-varying vec3 vWorldNormal;
-varying vec3 vViewDir;
-
-void main() {
-  vUv = uv;
-  vNormal = normalize(normalMatrix * normal);
-  vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  vViewDir = normalize(-mvPosition.xyz);
-  gl_Position = projectionMatrix * mvPosition;
-}
-`;
-
-const MOON_FRAGMENT = `
-uniform sampler2D u_regolithMap;
-uniform vec3 u_parentColor;
-uniform float u_hover;
-uniform vec3 u_moonWorldPos;
-uniform float u_uvOffset;
-
-varying vec2 vUv;
-varying vec3 vNormal;
-varying vec3 vWorldNormal;
-varying vec3 vViewDir;
-
-void main() {
-  // Unique UV longitude offset per moon so every moon has distinct crater orientation
-  vec2 uv = vec2(vUv.x + u_uvOffset, vUv.y);
-  float regolithSample = texture2D(u_regolithMap, uv).r;
-
-  // Regolith basalt base tinted gently with parent topic planet hue
-  vec3 basalt = vec3(0.34, 0.36, 0.42) * (0.58 + regolithSample * 0.78);
-  vec3 regolith = mix(basalt, u_parentColor * (0.55 + regolithSample * 0.45), 0.24);
-
-  // Starlight illumination from galactic origin [0,0,0]
-  vec3 lightDir = normalize(-u_moonWorldPos);
-  float NdotL = smoothstep(-0.20, 0.90, dot(vWorldNormal, lightDir));
-  vec3 lighting = mix(vec3(0.24, 0.26, 0.38), vec3(1.04, 0.98, 0.92), NdotL) * (0.26 + NdotL * 0.86);
-
-  vec3 col = regolith * lighting;
-
-  // Crisp parent-hued atmospheric rim highlight
-  float NdotV = max(dot(vNormal, vViewDir), 0.0);
-  float rim = pow(1.0 - NdotV, 2.4) * (0.34 + u_hover * 0.45);
-  col += u_parentColor * rim;
-
-  // Hover brightening
-  col *= (1.0 + u_hover * 0.55);
-
-  gl_FragColor = vec4(col, 1.0);
-}
-`;
 
 // ---------------------------------------------------------------------------
 // 3. Consolidated SolarScene Orchestrator (Single Tick + Reused GPU Objects)
@@ -670,11 +362,14 @@ const SolarScene = React.memo(function SolarScene({
   onSelectProject,
   labelRefs,
 }: SolarSceneProps) {
-  const sunMeshRef = useRef<THREE.Mesh>(null);
+  const sunGroupRef = useRef<THREE.Group>(null);
   const coronaMeshRef = useRef<THREE.Mesh>(null);
+  const solarHaloRef = useRef<THREE.Mesh>(null);
   const topicRefs = useRef<Record<string, THREE.Group | null>>({});
   const planetMeshRefs = useRef<Record<string, THREE.Mesh | null>>({});
+  const cloudMeshRefs = useRef<Record<string, THREE.Mesh | null>>({});
   const moonRefs = useRef<Record<string, THREE.Group | null>>({});
+  const moonMeshRefs = useRef<Record<string, THREE.Mesh | null>>({});
 
   // Keep speed mirrored in ref so the consolidated loop stays allocation-free
   const speedRef = useRef(speedMultiplier);
@@ -684,55 +379,95 @@ const SolarScene = React.memo(function SolarScene({
   const simTimeRef = useRef(0);
   const visualTimeRef = useRef(0);
 
-  // Shared GPU geometries & lunar crater texture (created once, disposed on unmount)
+  // Shared GPU geometries, procedural 4-biome moon atlas & ecliptic dust (created once, disposed cleanly)
   const sharedResources = useMemo(() => {
-    const sunCoreGeo = new THREE.SphereGeometry(1.62, 36, 36);
-    const sunCoronaGeo = new THREE.SphereGeometry(2.22, 32, 32);
-    const planetGeo = new THREE.SphereGeometry(0.80, 32, 32);
-    const atmosphereGeo = new THREE.SphereGeometry(0.98, 32, 32);
-    const ringGeo = new THREE.RingGeometry(1.05, 1.82, 64);
-    const moonGeo = new THREE.SphereGeometry(0.33, 20, 20);
-    const regolithTex = createLunarRegolithTexture();
+    const sunCoreGeo = new THREE.SphereGeometry(1.64, 48, 48);
+    const sunCoronaGeo = new THREE.SphereGeometry(2.42, 40, 40);
+    const sunHaloGeo = new THREE.PlaneGeometry(11.6, 11.6);
+    const sunFlares = createSolarProminenceGeometries(1.64);
+    const unitPlanetGeo = new THREE.SphereGeometry(1.0, 44, 44);
+    const unitCloudGeo = new THREE.SphereGeometry(1.0, 36, 36);
+    const unitAtmosphereGeo = new THREE.SphereGeometry(1.0, 36, 36);
+    const unitRingGeo = new THREE.RingGeometry(1.18, 2.18, 96);
+    const unitMoonGeo = new THREE.SphereGeometry(1.0, 28, 28);
+    const moonAtlas = createMoonBiomeAtlas();
+    const eclipticDustGeo = createEclipticDustGeometry(560);
+
     return {
       sunCoreGeo,
       sunCoronaGeo,
-      planetGeo,
-      atmosphereGeo,
-      ringGeo,
-      moonGeo,
-      regolithTex,
+      sunHaloGeo,
+      sunFlares,
+      unitPlanetGeo,
+      unitCloudGeo,
+      unitAtmosphereGeo,
+      unitRingGeo,
+      unitMoonGeo,
+      moonAtlas,
+      eclipticDustGeo,
     };
   }, []);
 
-  // Sun shader uniforms
+  // Sun & ecliptic dust shader uniforms
   const sunUniforms = useMemo(
     () => ({
-      core: { u_time: { value: 0 } },
-      corona: { u_time: { value: 0 } },
+      core: {
+        u_time: { value: 0 },
+        u_motion: { value: 1 },
+      },
+      corona: {
+        u_time: { value: 0 },
+        u_motion: { value: 1 },
+      },
+      halo: {
+        u_time: { value: 0 },
+        u_motion: { value: 1 },
+      },
+      flares: sharedResources.sunFlares.map((f) => ({
+        u_time: { value: 0 },
+        u_phase: { value: f.phase },
+        u_motion: { value: 1 },
+      })),
+      dust: {
+        u_time: { value: 0 },
+        u_motion: { value: 1 },
+        u_dpr: { value: 1 },
+      },
     }),
-    []
+    [sharedResources.sunFlares]
   );
 
-  // Per-planet shader uniforms (memoized once, updated in-place in consolidated useFrame)
+  // Per-planet shader uniforms (memoized once, mutated in-place in consolidated useFrame)
   const planetUniformsMap = useMemo(() => {
     const map: Record<
       string,
       {
         surface: {
           u_time: { value: number };
+          u_motion: { value: number };
           u_color: { value: THREE.Color };
           u_type: { value: number };
           u_hover: { value: number };
           u_planetWorldPos: { value: THREE.Vector3 };
         };
+        clouds: {
+          u_time: { value: number };
+          u_motion: { value: number };
+          u_hover: { value: number };
+          u_planetWorldPos: { value: THREE.Vector3 };
+        };
         atmosphere: {
           u_color: { value: THREE.Color };
+          u_sunsetColor: { value: THREE.Color };
           u_hover: { value: number };
           u_planetWorldPos: { value: THREE.Vector3 };
         };
         ring: {
           u_color: { value: THREE.Color };
           u_planetWorldPos: { value: THREE.Vector3 };
+          u_planetRadius: { value: number };
+          u_ringStyle: { value: number };
+          u_hover: { value: number };
         };
       }
     > = {};
@@ -744,22 +479,34 @@ const SolarScene = React.memo(function SolarScene({
         hub.orbitRadius * Math.sin(hub.phase)
       );
       const col = new THREE.Color(hub.colorHex);
+      const sunsetCol = new THREE.Color(hub.sunsetHex);
       map[hub.id] = {
         surface: {
           u_time: { value: 0 },
+          u_motion: { value: 1 },
           u_color: { value: col },
           u_type: { value: hub.planetType },
           u_hover: { value: 0 },
           u_planetWorldPos: { value: sharedWorldPos },
         },
+        clouds: {
+          u_time: { value: 0 },
+          u_motion: { value: 1 },
+          u_hover: { value: 0 },
+          u_planetWorldPos: { value: sharedWorldPos },
+        },
         atmosphere: {
           u_color: { value: col.clone() },
+          u_sunsetColor: { value: sunsetCol },
           u_hover: { value: 0 },
           u_planetWorldPos: { value: sharedWorldPos },
         },
         ring: {
           u_color: { value: col.clone() },
           u_planetWorldPos: { value: sharedWorldPos },
+          u_planetRadius: { value: hub.radius },
+          u_ringStyle: { value: hub.ringStyle ?? 0 },
+          u_hover: { value: 0 },
         },
       };
     });
@@ -767,68 +514,107 @@ const SolarScene = React.memo(function SolarScene({
     return map;
   }, []);
 
-  // Per-moon shader uniforms (memoized once, sharing the single procedural crater texture)
+  // Per-moon shader uniforms (sharing the single 4-biome albedo + normal atlas)
   const moonUniformsMap = useMemo(() => {
     const map: Record<
       string,
       {
-        u_regolithMap: { value: THREE.CanvasTexture };
+        u_albedoAtlas: { value: THREE.DataTexture };
+        u_normalAtlas: { value: THREE.DataTexture };
         u_parentColor: { value: THREE.Color };
-        u_hover: { value: number };
+        u_parentWorldPos: { value: THREE.Vector3 };
+        u_parentRadius: { value: number };
         u_moonWorldPos: { value: THREE.Vector3 };
+        u_biome: { value: number };
         u_uvOffset: { value: number };
+        u_hover: { value: number };
+        u_time: { value: number };
       }
     > = {};
 
     PROJECT_MOONS.forEach((moon, idx) => {
       const parent = HUB_MAP[moon.parentHubId];
+      const parentWorldPos = planetUniformsMap[moon.parentHubId].surface.u_planetWorldPos.value;
       map[moon.id] = {
-        u_regolithMap: { value: sharedResources.regolithTex },
+        u_albedoAtlas: { value: sharedResources.moonAtlas.albedoAtlas },
+        u_normalAtlas: { value: sharedResources.moonAtlas.normalAtlas },
         u_parentColor: { value: new THREE.Color(parent.colorHex) },
-        u_hover: { value: 0 },
+        u_parentWorldPos: { value: parentWorldPos },
+        u_parentRadius: { value: parent.radius },
         u_moonWorldPos: { value: new THREE.Vector3(1, 0, 0) },
-        u_uvOffset: { value: (idx * 0.27) % 1.0 },
+        u_biome: { value: moon.biome },
+        u_uvOffset: { value: (idx * 0.29) % 1.0 },
+        u_hover: { value: 0 },
+        u_time: { value: 0 },
       };
     });
 
     return map;
-  }, [sharedResources.regolithTex]);
+  }, [sharedResources.moonAtlas, planetUniformsMap]);
 
-  // Memoized orbital track Line objects & materials (ZERO per-hover recreation/leaks!)
+  // Memoized tapered orbital wake Line objects (ZERO per-hover recreation/leaks!)
   const topicOrbitLines = useMemo(() => {
     return TOPIC_SYSTEMS.map((hub) => {
-      const geom = new THREE.BufferGeometry().setFromPoints(createCirclePoints(hub.orbitRadius, 96));
-      const mat = new THREE.LineBasicMaterial({
-        color: new THREE.Color(hub.colorHex),
+      const geom = createOrbitWakeGeometry(hub.orbitRadius, 0, 144);
+      const uniforms = {
+        u_color: { value: new THREE.Color(hub.colorHex) },
+        u_bodyAngle: { value: hub.phase },
+        u_baseOpacity: { value: 0.11 },
+        u_wakeBoost: { value: 0.42 },
+        u_wakeLength: { value: 1.15 },
+      };
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: ORBIT_WAKE_VERTEX,
+        fragmentShader: ORBIT_WAKE_FRAGMENT,
+        uniforms,
         transparent: true,
-        opacity: 0.16,
+        blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
       const line = new THREE.Line(geom, mat);
-      return { id: hub.id, line, geom, mat };
+      return { id: hub.id, line, geom, mat, uniforms };
     });
   }, []);
 
   const moonOrbitLinesByHub = useMemo(() => {
     const byHub: Record<
       string,
-      Array<{ id: string; line: THREE.Line; geom: THREE.BufferGeometry; mat: THREE.LineBasicMaterial }>
+      Array<{
+        id: string;
+        line: THREE.Line;
+        geom: THREE.BufferGeometry;
+        mat: THREE.ShaderMaterial;
+        uniforms: {
+          u_color: { value: THREE.Color };
+          u_bodyAngle: { value: number };
+          u_baseOpacity: { value: number };
+          u_wakeBoost: { value: number };
+          u_wakeLength: { value: number };
+        };
+      }>
     > = {};
 
     TOPIC_SYSTEMS.forEach((hub) => {
       const moons = MOONS_BY_HUB[hub.id] || [];
       byHub[hub.id] = moons.map((moon) => {
-        const geom = new THREE.BufferGeometry().setFromPoints(
-          createTiltedMoonOrbitPoints(moon.orbitRadius, moon.inclination, 64)
-        );
-        const mat = new THREE.LineBasicMaterial({
-          color: new THREE.Color(hub.colorHex),
+        const geom = createOrbitWakeGeometry(moon.orbitRadius, moon.inclination, 84);
+        const uniforms = {
+          u_color: { value: new THREE.Color(hub.colorHex) },
+          u_bodyAngle: { value: moon.phase },
+          u_baseOpacity: { value: 0.10 },
+          u_wakeBoost: { value: 0.45 },
+          u_wakeLength: { value: 1.35 },
+        };
+        const mat = new THREE.ShaderMaterial({
+          vertexShader: ORBIT_WAKE_VERTEX,
+          fragmentShader: ORBIT_WAKE_FRAGMENT,
+          uniforms,
           transparent: true,
-          opacity: 0.18,
+          blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
         const line = new THREE.Line(geom, mat);
-        return { id: moon.id, line, geom, mat };
+        return { id: moon.id, line, geom, mat, uniforms };
       });
     });
 
@@ -864,11 +650,15 @@ const SolarScene = React.memo(function SolarScene({
     return () => {
       sharedResources.sunCoreGeo.dispose();
       sharedResources.sunCoronaGeo.dispose();
-      sharedResources.planetGeo.dispose();
-      sharedResources.atmosphereGeo.dispose();
-      sharedResources.ringGeo.dispose();
-      sharedResources.moonGeo.dispose();
-      sharedResources.regolithTex.dispose();
+      sharedResources.sunHaloGeo.dispose();
+      sharedResources.sunFlares.forEach(({ geom }) => geom.dispose());
+      sharedResources.unitPlanetGeo.dispose();
+      sharedResources.unitCloudGeo.dispose();
+      sharedResources.unitAtmosphereGeo.dispose();
+      sharedResources.unitRingGeo.dispose();
+      sharedResources.unitMoonGeo.dispose();
+      sharedResources.moonAtlas.dispose();
+      sharedResources.eclipticDustGeo.dispose();
 
       topicOrbitLines.forEach(({ geom, mat }) => {
         geom.dispose();
@@ -887,7 +677,8 @@ const SolarScene = React.memo(function SolarScene({
   // Single consolidated, zero-allocation frame loop for the 3D scene AND GPU-only label projection
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
-    simTimeRef.current += dt * speedRef.current;
+    const motionScale = flightTelemetry.reducedMotion ? 0.25 : 1.0;
+    simTimeRef.current += dt * speedRef.current * motionScale;
     visualTimeRef.current += dt;
 
     const simT = simTimeRef.current;
@@ -895,7 +686,7 @@ const SolarScene = React.memo(function SolarScene({
     const damp = 1 - Math.exp(-10 * dt);
     const activeHub = hoveredHubRef.current;
     const activeProj = hoveredProjectRef.current;
-    const { camera, size } = state;
+    const { camera, size, gl } = state;
     const halfW = size.width * 0.5;
     const halfH = size.height * 0.5;
     const labels = labelRefs.current;
@@ -929,19 +720,35 @@ const SolarScene = React.memo(function SolarScene({
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
     };
 
-    // 1. Update Central Sun plasma, corona & screen-space label
+    // 1. Update Central Supernova Sun (Core, Prominence Flares, Corona, Billboard Halo & Ecliptic Dust)
     sunUniforms.core.u_time.value = visT;
+    sunUniforms.core.u_motion.value = motionScale;
     sunUniforms.corona.u_time.value = visT;
-    if (sunMeshRef.current) {
-      sunMeshRef.current.rotation.y = visT * 0.08;
+    sunUniforms.corona.u_motion.value = motionScale;
+    sunUniforms.halo.u_time.value = visT;
+    sunUniforms.halo.u_motion.value = motionScale;
+    sunUniforms.dust.u_time.value = visT;
+    sunUniforms.dust.u_motion.value = motionScale;
+    sunUniforms.dust.u_dpr.value = gl.getPixelRatio();
+
+    for (let f = 0; f < sunUniforms.flares.length; f++) {
+      sunUniforms.flares[f].u_time.value = visT;
+      sunUniforms.flares[f].u_motion.value = motionScale;
+    }
+
+    if (sunGroupRef.current) {
+      sunGroupRef.current.rotation.y = visT * 0.065 * motionScale;
     }
     if (coronaMeshRef.current) {
-      coronaMeshRef.current.rotation.z = -visT * 0.05;
-      coronaMeshRef.current.rotation.y = visT * 0.03;
+      coronaMeshRef.current.rotation.z = -visT * 0.04 * motionScale;
+      coronaMeshRef.current.rotation.y = visT * 0.025 * motionScale;
     }
-    projectLabel("sun", 0, 2.68, 0);
+    if (solarHaloRef.current) {
+      solarHaloRef.current.quaternion.copy(camera.quaternion);
+    }
+    projectLabel("sun", 0, 2.95, 0);
 
-    // 2. Update Topic Planets, Atmospheres, Orbit Opacities, Child Moons & projected labels
+    // 2. Update Topic Planets, Clouds, Atmospheres, Rings, Tapered Wakes, Moons & Labels
     for (let i = 0; i < TOPIC_SYSTEMS.length; i++) {
       const hub = TOPIC_SYSTEMS[i];
       const theta = simT * hub.orbitSpeed + hub.phase;
@@ -955,23 +762,39 @@ const SolarScene = React.memo(function SolarScene({
 
       const planetMesh = planetMeshRefs.current[hub.id];
       if (planetMesh) {
-        planetMesh.rotation.y = visT * 0.15;
+        planetMesh.rotation.y = visT * hub.spinSpeed * motionScale;
+      }
+
+      const cloudMesh = cloudMeshRefs.current[hub.id];
+      if (cloudMesh) {
+        // Independent elevated cloud deck drifts subtly faster than planetary surface rotation
+        cloudMesh.rotation.y = visT * (hub.spinSpeed + 0.042) * motionScale;
       }
 
       const isHubHovered = activeHub === hub.id;
       const pUniforms = planetUniformsMap[hub.id];
       pUniforms.surface.u_time.value = visT;
+      pUniforms.surface.u_motion.value = motionScale;
       pUniforms.surface.u_planetWorldPos.value.set(px, 0, pz);
+      pUniforms.clouds.u_time.value = visT;
+      pUniforms.clouds.u_motion.value = motionScale;
 
       const targetHubHover = isHubHovered ? 1.0 : 0.0;
-      pUniforms.surface.u_hover.value += (targetHubHover - pUniforms.surface.u_hover.value) * damp;
-      pUniforms.atmosphere.u_hover.value = pUniforms.surface.u_hover.value;
+      const nextHover = pUniforms.surface.u_hover.value + (targetHubHover - pUniforms.surface.u_hover.value) * damp;
+      pUniforms.surface.u_hover.value = nextHover;
+      pUniforms.clouds.u_hover.value = nextHover;
+      pUniforms.atmosphere.u_hover.value = nextHover;
+      pUniforms.ring.u_hover.value = nextHover;
 
+      // Update comet-tapered planet orbital wake
       const topicOrbit = topicOrbitLines[i];
-      const targetOrbitOpacity = isHubHovered ? 0.68 : 0.16;
-      topicOrbit.mat.opacity += (targetOrbitOpacity - topicOrbit.mat.opacity) * damp;
+      topicOrbit.uniforms.u_bodyAngle.value = theta;
+      const targetBaseOp = isHubHovered ? 0.34 : 0.11;
+      const targetWake = isHubHovered ? 0.92 : 0.44;
+      topicOrbit.uniforms.u_baseOpacity.value += (targetBaseOp - topicOrbit.uniforms.u_baseOpacity.value) * damp;
+      topicOrbit.uniforms.u_wakeBoost.value += (targetWake - topicOrbit.uniforms.u_wakeBoost.value) * damp;
 
-      projectLabel(`hub:${hub.id}`, px, 1.32, pz);
+      projectLabel(`hub:${hub.id}`, px, hub.radius + 0.58, pz);
 
       const moons = MOONS_BY_HUB[hub.id];
       const moonOrbits = moonOrbitLinesByHub[hub.id];
@@ -988,34 +811,75 @@ const SolarScene = React.memo(function SolarScene({
           moonGrp.position.set(lx, ly, lz);
         }
 
+        const moonMesh = moonMeshRefs.current[moon.id];
+        if (moonMesh) {
+          moonMesh.rotation.y = visT * moon.spinSpeed * motionScale;
+        }
+
         const isMoonHovered = activeProj === moon.id;
         const mUniforms = moonUniformsMap[moon.id];
         const mx = px + lx;
         const mz = pz + lz;
         mUniforms.u_moonWorldPos.value.set(mx, ly, mz);
+        mUniforms.u_time.value = visT;
         const targetMoonHover = isMoonHovered ? 1.0 : 0.0;
         mUniforms.u_hover.value += (targetMoonHover - mUniforms.u_hover.value) * damp;
 
-        const targetMoonOrbitOpacity = isHubHovered || isMoonHovered ? 0.56 : 0.18;
-        moonOrbits[j].mat.opacity += (targetMoonOrbitOpacity - moonOrbits[j].mat.opacity) * damp;
+        // Update comet-tapered moon orbital wake
+        const mOrbit = moonOrbits[j];
+        mOrbit.uniforms.u_bodyAngle.value = mTheta;
+        const targetMBaseOp = isMoonHovered ? 0.36 : isHubHovered ? 0.24 : 0.10;
+        const targetMWake = isMoonHovered ? 0.95 : isHubHovered ? 0.72 : 0.44;
+        mOrbit.uniforms.u_baseOpacity.value += (targetMBaseOp - mOrbit.uniforms.u_baseOpacity.value) * damp;
+        mOrbit.uniforms.u_wakeBoost.value += (targetMWake - mOrbit.uniforms.u_wakeBoost.value) * damp;
 
-        projectLabel(`moon:${moon.id}`, mx, ly + 0.58, mz);
+        projectLabel(`moon:${moon.id}`, mx, ly + moon.radius + 0.28, mz);
       }
     }
   });
 
   return (
     <>
-      {/* ── LEVEL 1: CENTRAL SUPERNOVA CORE & SOFT CORONA ── */}
-      <group position={[0, 0, 0]}>
-        <mesh ref={sunMeshRef} geometry={sharedResources.sunCoreGeo}>
-          <shaderMaterial
-            vertexShader={SOLAR_CORE_VERTEX}
-            fragmentShader={SOLAR_CORE_FRAGMENT}
-            uniforms={sunUniforms.core}
-          />
-        </mesh>
+      {/* ── INTERPLANETARY ECLIPTIC SPACE DUST & MICRO-BELT (1 GPU Draw Call) ── */}
+      <points geometry={sharedResources.eclipticDustGeo} frustumCulled={false}>
+        <shaderMaterial
+          vertexShader={ECLIPTIC_DUST_VERTEX}
+          fragmentShader={ECLIPTIC_DUST_FRAGMENT}
+          uniforms={sunUniforms.dust}
+          transparent
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+      </points>
 
+      {/* ── LEVEL 1: 4-LAYER CENTRAL SUPERNOVA SUN ── */}
+      <group position={[0, 0, 0]}>
+        {/* 1 & 2. Rotating Convective Photosphere + Chromospheric Prominence Flares */}
+        <group ref={sunGroupRef}>
+          <mesh geometry={sharedResources.sunCoreGeo}>
+            <shaderMaterial
+              vertexShader={SOLAR_CORE_VERTEX}
+              fragmentShader={SOLAR_CORE_FRAGMENT}
+              uniforms={sunUniforms.core}
+            />
+          </mesh>
+
+          {sharedResources.sunFlares.map((flare, idx) => (
+            <mesh key={`solar-flare-${idx}`} geometry={flare.geom}>
+              <shaderMaterial
+                vertexShader={SOLAR_FLARE_VERTEX}
+                fragmentShader={SOLAR_FLARE_FRAGMENT}
+                uniforms={sunUniforms.flares[idx]}
+                transparent
+                blending={THREE.AdditiveBlending}
+                depthWrite={false}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          ))}
+        </group>
+
+        {/* 3. Feathered BackSide Volumetric Corona */}
         <mesh ref={coronaMeshRef} geometry={sharedResources.sunCoronaGeo}>
           <shaderMaterial
             vertexShader={SOLAR_CORONA_VERTEX}
@@ -1024,17 +888,29 @@ const SolarScene = React.memo(function SolarScene({
             transparent
             blending={THREE.AdditiveBlending}
             depthWrite={false}
-            side={THREE.DoubleSide}
+            side={THREE.BackSide}
+          />
+        </mesh>
+
+        {/* 4. Camera-Aligned Optical Glow Halo & Subtle 6-Point JWST Diffraction Spikes */}
+        <mesh ref={solarHaloRef} geometry={sharedResources.sunHaloGeo}>
+          <shaderMaterial
+            vertexShader={SOLAR_HALO_VERTEX}
+            fragmentShader={SOLAR_HALO_FRAGMENT}
+            uniforms={sunUniforms.halo}
+            transparent
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
           />
         </mesh>
       </group>
 
-      {/* Primary Celestial Orbit Pathways (Reused Line instances, zero leaks) */}
+      {/* Primary Comet-Tapered Planetary Orbital Wakes */}
       {topicOrbitLines.map(({ id, line }) => (
         <primitive key={`orbit-track-${id}`} object={line} />
       ))}
 
-      {/* ── LEVEL 2 & 3: TOPIC PLANETS AND ORBITING PROJECT MOONS ── */}
+      {/* ── LEVEL 2 & 3: TILTED TOPIC PLANETS & 4-BIOME PROJECT MOONS ── */}
       {TOPIC_SYSTEMS.map((hub) => {
         const pUniforms = planetUniformsMap[hub.id];
         const moons = MOONS_BY_HUB[hub.id];
@@ -1047,62 +923,89 @@ const SolarScene = React.memo(function SolarScene({
               topicRefs.current[hub.id] = el;
             }}
           >
-            {/* 1. Procedural Planet Solid Sphere */}
-            <mesh
-              ref={(el) => {
-                planetMeshRefs.current[hub.id] = el;
-              }}
-              geometry={sharedResources.planetGeo}
-              onPointerOver={(e) => {
-                e.stopPropagation();
-                playHoverSound();
-                setHoveredHubId(hub.id);
-              }}
-              onPointerOut={() => setHoveredHubId(null)}
-            >
-              <shaderMaterial
-                vertexShader={PLANET_VERTEX}
-                fragmentShader={PLANET_FRAGMENT}
-                uniforms={pUniforms.surface}
-              />
-            </mesh>
-
-            {/* 2. Soft Additive Sun-Aware Fresnel Atmospheric Halo */}
-            <mesh geometry={sharedResources.atmosphereGeo}>
-              <shaderMaterial
-                vertexShader={ATMOSPHERE_VERTEX}
-                fragmentShader={ATMOSPHERE_FRAGMENT}
-                uniforms={pUniforms.atmosphere}
-                transparent
-                blending={THREE.AdditiveBlending}
-                depthWrite={false}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
-
-            {/* 3. Translucent Saturnian Planetary Rings (with Planetary Shadow) */}
-            {hub.hasRing && (
+            {/* Axially Tilted Planetary Assembly (Surface, Clouds, Atmosphere & Equatorial Rings) */}
+            <group rotation={[hub.axialTilt, 0, hub.axialRoll]}>
+              {/* 1. Procedural Bump-Shaded Planet Sphere */}
               <mesh
-                geometry={sharedResources.ringGeo}
-                rotation={[Math.PI * 0.38, 0, Math.PI * 0.12]}
+                ref={(el) => {
+                  planetMeshRefs.current[hub.id] = el;
+                }}
+                geometry={sharedResources.unitPlanetGeo}
+                scale={hub.radius}
+                onPointerOver={(e) => {
+                  e.stopPropagation();
+                  playHoverSound();
+                  setHoveredHubId(hub.id);
+                }}
+                onPointerOut={() => setHoveredHubId(null)}
               >
                 <shaderMaterial
-                  vertexShader={RING_VERTEX}
-                  fragmentShader={RING_FRAGMENT}
-                  uniforms={pUniforms.ring}
-                  transparent
-                  depthWrite={false}
-                  side={THREE.DoubleSide}
+                  vertexShader={PLANET_VERTEX}
+                  fragmentShader={PLANET_FRAGMENT}
+                  uniforms={pUniforms.surface}
                 />
               </mesh>
-            )}
 
-            {/* 4. Reused Delicate Orbit Tracks for This Planet's Moons */}
+              {/* 2. Independent Elevated Drifting Cloud Shell (Oceanic Cyber-Terra) */}
+              {hub.hasCloudLayer && (
+                <mesh
+                  ref={(el) => {
+                    cloudMeshRefs.current[hub.id] = el;
+                  }}
+                  geometry={sharedResources.unitCloudGeo}
+                  scale={hub.radius * 1.032}
+                >
+                  <shaderMaterial
+                    vertexShader={PLANET_CLOUDS_VERTEX}
+                    fragmentShader={PLANET_CLOUDS_FRAGMENT}
+                    uniforms={pUniforms.clouds}
+                    transparent
+                    depthWrite={false}
+                  />
+                </mesh>
+              )}
+
+              {/* 3. Feathered BackSide Rayleigh Atmospheric Halo */}
+              <mesh
+                geometry={sharedResources.unitAtmosphereGeo}
+                scale={hub.radius * 1.21}
+              >
+                <shaderMaterial
+                  vertexShader={ATMOSPHERE_VERTEX}
+                  fragmentShader={ATMOSPHERE_FRAGMENT}
+                  uniforms={pUniforms.atmosphere}
+                  transparent
+                  blending={THREE.AdditiveBlending}
+                  depthWrite={false}
+                  side={THREE.BackSide}
+                />
+              </mesh>
+
+              {/* 4. Multi-Band Planetary Rings Aligned to Planet Equatorial Plane */}
+              {hub.hasRing && (
+                <mesh
+                  geometry={sharedResources.unitRingGeo}
+                  scale={hub.ringStyle === 1 ? hub.radius * 0.94 : hub.radius}
+                  rotation={[Math.PI * 0.5, 0, 0]}
+                >
+                  <shaderMaterial
+                    vertexShader={RING_VERTEX}
+                    fragmentShader={RING_FRAGMENT}
+                    uniforms={pUniforms.ring}
+                    transparent
+                    depthWrite={false}
+                    side={THREE.DoubleSide}
+                  />
+                </mesh>
+              )}
+            </group>
+
+            {/* 5. Tapered Inclined Moon Orbital Wakes */}
             {moonOrbits.map(({ id, line }) => (
               <primitive key={`moon-orbit-track-${id}`} object={line} />
             ))}
 
-            {/* 5. Orbiting Project Moons */}
+            {/* 6. Orbiting 4-Biome Normal-Mapped Project Moons */}
             {moons.map((moon) => {
               const mUniforms = moonUniformsMap[moon.id];
 
@@ -1113,9 +1016,12 @@ const SolarScene = React.memo(function SolarScene({
                     moonRefs.current[moon.id] = el;
                   }}
                 >
-                  {/* Cratered Lunar Regolith Sphere (Fast procedural texture map) */}
                   <mesh
-                    geometry={sharedResources.moonGeo}
+                    ref={(el) => {
+                      moonMeshRefs.current[moon.id] = el;
+                    }}
+                    geometry={sharedResources.unitMoonGeo}
+                    scale={moon.radius}
                     onPointerOver={(e) => {
                       e.stopPropagation();
                       playHoverSound();
@@ -1197,8 +1103,6 @@ function TourCameraOrchestrator({
 
   return null;
 }
-
-const _approachTargetVec = new THREE.Vector3();
 
 function ScrollApproachCamera({
   isInteractive,
@@ -1357,7 +1261,7 @@ export function PlanetarySolarSystem({
       {/* 360 Tour Active HUD Indicator (Aligned to top-right control slot) */}
       {isSolarTourActive && (
         <div className="pointer-events-none absolute inset-x-0 top-0 z-30 w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-14 pt-7 sm:pt-9 flex justify-end">
-          <div className="pointer-events-auto inline-flex items-center gap-3 px-3.5 py-2 rounded-xl border border-starlight-gold/40 bg-[#050814]/88 backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.6)] animate-fade-in">
+          <div className="pointer-events-auto inline-flex items-center gap-3 px-3.5 py-2 rounded-xl border border-starlight-gold/40 bg-[#050814]/92 shadow-[0_8px_28px_rgba(0,0,0,0.6)] animate-fade-in">
             <span className="font-mono text-xs font-medium tracking-wide text-starlight-gold whitespace-nowrap">
               360° Orbit
               {activeTourProject ? ` · ${activeTourProject.name}` : ""}
@@ -1385,7 +1289,7 @@ export function PlanetarySolarSystem({
           alpha: true,
           powerPreference: "high-performance",
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.08,
+          toneMappingExposure: 1.06,
           outputColorSpace: THREE.SRGBColorSpace,
         }}
         onCreated={({ gl, scene, camera }) => {
