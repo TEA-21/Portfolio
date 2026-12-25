@@ -108,30 +108,29 @@ void main() {
 
   float temp = clamp(granules * 1.06 + faculae * 0.28 - penumbra * 0.36 - umbra * 0.64, 0.0, 1.25);
 
-  // Physical Eddington limb darkening + hot chromospheric edge emission
+  // Physical Eddington limb darkening: incandescent center rolling smoothly into deep fiery amber at the horizon
   float NdotV = clamp(dot(normalize(vWorldNormal), normalize(vWorldViewDir)), 0.0, 1.0);
-  float limbDarkening = 0.34 + 0.66 * pow(NdotV, 0.52);
-  float chromoRim = pow(1.0 - NdotV, 3.1);
+  float limbDarkening = 0.24 + 0.76 * pow(NdotV, 0.58);
+  float limbSoft = smoothstep(0.0, 0.22, NdotV);
 
   // Physical solar blackbody color ramp
-  vec3 umbraDark    = vec3(0.22, 0.04, 0.01);
-  vec3 deepCopper   = vec3(0.84, 0.22, 0.03);
-  vec3 solarAmber   = vec3(1.00, 0.58, 0.12);
-  vec3 solarGold    = vec3(1.00, 0.84, 0.38);
-  vec3 photosphereW = vec3(1.00, 0.98, 0.90);
-  vec3 chromoFlame  = vec3(1.00, 0.42, 0.14);
+  vec3 umbraDark    = vec3(0.24, 0.04, 0.01);
+  vec3 deepCopper   = vec3(0.86, 0.24, 0.04);
+  vec3 solarAmber   = vec3(1.00, 0.58, 0.14);
+  vec3 solarGold    = vec3(1.00, 0.84, 0.40);
+  vec3 photosphereW = vec3(1.00, 0.98, 0.92);
 
   vec3 col = mix(umbraDark, deepCopper, smoothstep(0.04, 0.26, temp));
   col = mix(col, solarAmber, smoothstep(0.26, 0.54, temp));
   col = mix(col, solarGold, smoothstep(0.54, 0.80, temp));
   col = mix(col, photosphereW, smoothstep(0.78, 1.08, temp));
 
-  // Apply physical limb darkening while keeping the fiery chromospheric rim alive
+  // Blend extreme grazing edge gently toward deep amber-orange to eliminate hard pixel step into corona
   col *= limbDarkening;
-  col += photosphereW * pow(NdotV, 3.6) * 0.26;
-  col += mix(chromoFlame, solarGold, granules * 0.65) * chromoRim * 1.15;
+  col += photosphereW * pow(NdotV, 3.4) * 0.24;
+  col = mix(vec3(0.95, 0.36, 0.08), col, limbSoft);
 
-  gl_FragColor = vec4(col * 1.12, 1.0);
+  gl_FragColor = vec4(col * 1.08, 1.0);
 }
 `;
 
@@ -161,27 +160,27 @@ varying vec3 vWorldViewDir;
 ${SHARED_NOISE_GLSL}
 
 void main() {
-  // BackSide shell: dot(-N, V) peaks at the photosphere rim and feathers smoothly to 0 at the outer edge
-  float viewEdge = max(dot(-normalize(vWorldNormal), normalize(vWorldViewDir)), 0.0);
-  float glowFalloff = pow(viewEdge, 2.35);
+  // BackSide shell: dot(-N, V) peaks softly at photosphere rim and feathers smoothly to 0
+  float viewEdge = clamp(dot(-normalize(vWorldNormal), normalize(vWorldViewDir)), 0.0, 1.0);
+  float glowFalloff = pow(viewEdge, 1.95);
 
   vec3 dir = normalize(vPosition);
   float t = u_time * mix(0.18, 1.0, u_motion);
 
-  // Animated coronal streamers & magnetic plasma wisps
-  float stream1 = vnoise(dir * 5.2 + vec3(0.0, t * 0.28, -t * 0.14)) * 0.5 + 0.5;
-  float stream2 = vnoise(dir * 11.0 - vec3(t * 0.36, 0.0, t * 0.20)) * 0.5 + 0.5;
-  float streamers = 0.58 + stream1 * 0.38 + stream2 * 0.24;
+  // Subtle radial coronal streamers
+  float stream1 = vnoise(dir * 5.2 + vec3(0.0, t * 0.26, -t * 0.14)) * 0.5 + 0.5;
+  float stream2 = vnoise(dir * 10.5 - vec3(t * 0.34, 0.0, t * 0.18)) * 0.5 + 0.5;
+  float streamers = 0.66 + stream1 * 0.30 + stream2 * 0.18;
 
-  vec3 innerGold = vec3(1.00, 0.84, 0.38);
-  vec3 midAmber  = vec3(0.98, 0.48, 0.14);
-  vec3 outerViol = vec3(0.56, 0.36, 0.96);
+  vec3 innerGold = vec3(1.00, 0.78, 0.34);
+  vec3 midAmber  = vec3(0.96, 0.44, 0.12);
+  vec3 outerViol = vec3(0.54, 0.34, 0.92);
 
-  vec3 col = mix(outerViol, midAmber, smoothstep(0.04, 0.42, glowFalloff));
-  col = mix(col, innerGold, smoothstep(0.32, 0.85, glowFalloff * streamers));
+  vec3 col = mix(outerViol, midAmber, smoothstep(0.05, 0.42, glowFalloff));
+  col = mix(col, innerGold, smoothstep(0.32, 0.86, glowFalloff * streamers));
 
-  float alpha = clamp(glowFalloff * streamers * 0.92, 0.0, 0.95);
-  gl_FragColor = vec4(col * 1.55, alpha);
+  float alpha = clamp(glowFalloff * streamers * 0.88, 0.0, 0.92);
+  gl_FragColor = vec4(col * 1.38, alpha);
 }
 `;
 
@@ -213,30 +212,27 @@ ${SHARED_NOISE_GLSL}
 
 void main() {
   float t = u_time * mix(0.2, 1.0, u_motion);
-  // Smooth arch envelope: anchored into photosphere at ends, glowing softly across apex
-  float arcEnv = sin(vUv.x * 3.14159265);
-  float footFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+  float footFade = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
 
-  // Soft cylindrical cross-section so tube reads as volumetric plasma filament
-  float tubeCore = pow(abs(dot(normalize(vWorldNormal), normalize(vWorldViewDir))), 0.85);
+  // Wispy cylindrical cross-section so prominence reads as fine gossamer plasma, not a solid tube
+  float tubeCore = pow(clamp(abs(dot(normalize(vWorldNormal), normalize(vWorldViewDir))), 0.0, 1.0), 1.6);
 
-  // Scrolling magnetic plasma filaments along the prominence loop
-  float flow1 = vnoise(vec3(vUv.x * 7.5 - t * 0.55 + u_phase, vUv.y * 4.5, t * 0.18 + u_phase)) * 0.5 + 0.5;
-  float flow2 = vnoise(vec3(vUv.x * 15.0 + t * 0.42, vUv.y * 8.0, u_phase * 2.1)) * 0.5 + 0.5;
-  float filament = smoothstep(0.24, 0.82, flow1 * 0.68 + flow2 * 0.32);
+  // High-frequency magnetic filament erosion
+  float flow1 = vnoise(vec3(vUv.x * 9.0 - t * 0.55 + u_phase, vUv.y * 5.5, t * 0.18 + u_phase)) * 0.5 + 0.5;
+  float flow2 = vnoise(vec3(vUv.x * 19.0 + t * 0.42, vUv.y * 9.0, u_phase * 2.1)) * 0.5 + 0.5;
+  float filament = smoothstep(0.38, 0.88, flow1 * 0.62 + flow2 * 0.38);
 
-  // Slow organic prominence breathing pulse
-  float pulse = 0.68 + 0.32 * sin(t * 0.85 + u_phase * 6.2831);
+  float pulse = 0.62 + 0.38 * sin(t * 0.85 + u_phase * 6.2831);
 
-  vec3 coolCrimson = vec3(0.95, 0.24, 0.08);
-  vec3 brightAmber = vec3(1.00, 0.66, 0.18);
-  vec3 hotCore     = vec3(1.00, 0.94, 0.72);
+  vec3 coolCrimson = vec3(0.92, 0.22, 0.06);
+  vec3 brightAmber = vec3(1.00, 0.58, 0.16);
+  vec3 hotCore     = vec3(1.00, 0.88, 0.58);
 
   vec3 col = mix(coolCrimson, brightAmber, filament);
-  col = mix(col, hotCore, pow(tubeCore * filament, 1.8) * (1.0 - arcEnv * 0.35));
+  col = mix(col, hotCore, pow(tubeCore * filament, 2.0) * 0.65);
 
-  float alpha = footFade * tubeCore * (0.28 + filament * 0.72) * pulse * 0.62;
-  gl_FragColor = vec4(col * 1.65, alpha);
+  float alpha = footFade * tubeCore * filament * pulse * 0.42;
+  gl_FragColor = vec4(col * 1.35, alpha);
 }
 `;
 
@@ -265,13 +261,13 @@ void main() {
   float t = u_time * mix(0.12, 1.0, u_motion);
   float angle = atan(p.y, p.x);
 
-  // Multi-scale exponential optical corona falloff
-  float innerGlow = exp(-r * 4.4) * 0.82;
-  float midScatter = exp(-r * 2.3) * 0.36;
-  float outerVeil = pow(max(0.0, 1.0 - r), 2.4) * 0.16;
+  // Multi-scale exponential optical corona bridging seamlessly across the photosphere limb
+  float innerGlow = exp(-r * 3.8) * 0.88;
+  float midScatter = exp(-r * 2.1) * 0.38;
+  float outerVeil = pow(max(0.0, 1.0 - r), 2.6) * 0.14;
 
-  // Understated 6-point JWST-harmonized optical diffraction spikes
-  float rot = t * 0.025;
+  // Understated 6-point optical diffraction rays (subtle, never flashy star stickers)
+  float rot = t * 0.02;
   float c0 = cos(rot);
   float s0 = sin(rot);
   vec2 rp = vec2(p.x * c0 - p.y * s0, p.x * s0 + p.y * c0);
@@ -279,10 +275,10 @@ void main() {
   vec2 r60  = vec2(rp.x * 0.5 - rp.y * 0.866025, rp.x * 0.866025 + rp.y * 0.5);
   vec2 r120 = vec2(rp.x * 0.5 + rp.y * 0.866025, -rp.x * 0.866025 + rp.y * 0.5);
 
-  float sp1 = exp(-abs(rp.y) * 46.0) * exp(-abs(rp.x) * 2.6);
-  float sp2 = exp(-abs(r60.y) * 46.0) * exp(-abs(r60.x) * 2.6);
-  float sp3 = exp(-abs(r120.y) * 46.0) * exp(-abs(r120.x) * 2.6);
-  float spikes = (sp1 + sp2 + sp3) * smoothstep(0.08, 0.24, r) * 0.24;
+  float sp1 = exp(-abs(rp.y) * 58.0) * exp(-abs(rp.x) * 3.4);
+  float sp2 = exp(-abs(r60.y) * 58.0) * exp(-abs(r60.x) * 3.4);
+  float sp3 = exp(-abs(r120.y) * 58.0) * exp(-abs(r120.x) * 3.4);
+  float spikes = (sp1 + sp2 + sp3) * smoothstep(0.14, 0.30, r) * 0.16;
 
   // Subtle slow coronal streamer rays
   float rayMod = 0.86 + 0.14 * sin(angle * 7.0 + t * 0.35) * cos(angle * 4.0 - t * 0.22);
@@ -403,7 +399,7 @@ void main() {
 
   // ── Type 0: AI & ML (Jovian Storm Giant with Great Anticyclonic Vortex) ──
   if (u_type < 0.5) {
-    bumpStrength = 0.032;
+    bumpStrength = 0.036;
     float swirl = fbm3(p * 4.4 + vec3(t * 0.045, 0.0, 0.0));
     float bands = sin(p.y * 23.0 + swirl * 3.3);
     float jetStreams = sin(p.y * 46.0 - swirl * 2.2) * 0.5 + 0.5;
@@ -416,52 +412,53 @@ void main() {
     float vortexMask = smoothstep(0.30, 0.04, stormDist);
     float vortexSpiral = sin(stormDist * 34.0 - t * 0.55 + storms * 3.0) * 0.5 + 0.5;
 
-    vec3 deepIndigo = vec3(0.11, 0.04, 0.28);
-    vec3 nebulaViol = u_color;
-    vec3 lavenderMist = vec3(0.86, 0.78, 1.00);
-    vec3 stormRoseGold = vec3(0.96, 0.62, 0.74);
+    vec3 deepIndigo = vec3(0.20, 0.11, 0.44);
+    vec3 nebulaViol = mix(u_color, vec3(0.68, 0.56, 0.98), 0.26);
+    vec3 lavenderMist = vec3(0.92, 0.86, 1.00);
+    vec3 stormRoseGold = vec3(0.96, 0.66, 0.76);
 
     surfaceColor = mix(deepIndigo, nebulaViol, smoothstep(-0.62, 0.42, bands));
-    surfaceColor = mix(surfaceColor, lavenderMist, smoothstep(0.28, 0.82, storms * bands + jetStreams * 0.28) * 0.78);
-    surfaceColor = mix(surfaceColor, mix(stormRoseGold, lavenderMist, vortexSpiral * 0.55), vortexMask * 0.82);
+    surfaceColor = mix(surfaceColor, lavenderMist, smoothstep(0.22, 0.78, storms * bands + jetStreams * 0.34) * 0.82);
+    surfaceColor = mix(surfaceColor, mix(stormRoseGold, lavenderMist, vortexSpiral * 0.55), vortexMask * 0.84);
 
     // Subtle polar darkening
-    surfaceColor *= mix(1.0, 0.52, smoothstep(0.66, 0.96, abs(p.y)));
-    specMask = 0.16;
+    surfaceColor *= mix(1.0, 0.56, smoothstep(0.66, 0.96, abs(p.y)));
+    specMask = 0.20;
     specPower = 18.0;
-    twilightTint = vec3(0.76, 0.48, 0.98);
+    twilightTint = vec3(0.80, 0.54, 0.98);
   }
-  // ── Type 1: Systems (Volcanic / Tectonic Obsidian World with Nightglow Rifts) ──
+  // ── Type 1: Systems (Volcanic / Tectonic Basalt World with Localized Magma Faults) ──
   else if (u_type < 1.5) {
-    bumpStrength = 0.095;
-    float riftNoise = abs(vnoise(p * 6.4 + vec3(0.0, 0.4, 0.0)));
-    float microRift = abs(vnoise(p * 14.5 + vec3(3.1)));
+    bumpStrength = 0.105;
+    float faultBelt = smoothstep(-0.08, 0.46, fbm3(p * 2.5 + vec3(4.2, -1.3, 2.1)));
+    float riftNoise = abs(vnoise(p * 6.8 + vec3(0.0, 0.4, 0.0)));
+    float microRift = abs(vnoise(p * 15.5 + vec3(3.1)));
     float rockVar = fbm3(p * 8.2) * 0.5 + 0.5;
-    float pulse = 0.84 + 0.16 * sin(t * 1.9 + p.x * 6.5 + p.z * 5.0);
+    float pulse = 0.85 + 0.15 * sin(t * 1.8 + p.x * 6.5 + p.z * 5.0);
 
-    vec3 obsidianCrust = mix(vec3(0.06, 0.055, 0.08), vec3(0.16, 0.12, 0.15), rockVar);
-    vec3 ashSlope      = vec3(0.24, 0.16, 0.18);
-    surfaceColor = mix(obsidianCrust, ashSlope, smoothstep(0.45, 0.85, rockVar) * 0.55);
+    vec3 basaltPlate = mix(vec3(0.16, 0.14, 0.18), vec3(0.32, 0.23, 0.24), rockVar);
+    vec3 rustHighland = vec3(0.42, 0.24, 0.22);
+    surfaceColor = mix(basaltPlate, rustHighland, smoothstep(0.48, 0.86, rockVar) * 0.65);
 
-    float mainLava = smoothstep(0.19, 0.015, riftNoise);
-    float fineCrack = smoothstep(0.09, 0.01, microRift) * smoothstep(0.32, 0.12, riftNoise);
+    // Concentrate glowing magma inside tectonic fault belts so planet has real rocky continents
+    float mainLava = smoothstep(0.11, 0.008, riftNoise) * faultBelt;
+    float fineCrack = smoothstep(0.055, 0.006, microRift) * smoothstep(0.24, 0.06, riftNoise) * faultBelt;
     float lava = clamp((mainLava + fineCrack * 0.55) * pulse, 0.0, 1.0);
 
-    vec3 crimsonMagma = u_color * 1.25;
-    vec3 moltenOrange = vec3(1.00, 0.46, 0.10);
-    vec3 whiteHot     = vec3(1.00, 0.94, 0.68);
-    vec3 magmaCol = mix(crimsonMagma, moltenOrange, smoothstep(0.2, 0.65, lava));
-    magmaCol = mix(magmaCol, whiteHot, smoothstep(0.68, 0.98, lava));
+    vec3 crimsonMagma = u_color * 1.15;
+    vec3 moltenOrange = vec3(1.00, 0.44, 0.10);
+    vec3 whiteHot     = vec3(1.00, 0.92, 0.64);
+    vec3 magmaCol = mix(crimsonMagma, moltenOrange, smoothstep(0.2, 0.68, lava));
+    magmaCol = mix(magmaCol, whiteHot, smoothstep(0.72, 0.98, lava));
 
-    // Self-luminous magma stays vividly incandescent on the unlit night side!
-    float nightAmplify = mix(1.45, 0.95, smoothstep(-0.25, 0.45, macroNdotL));
-    surfaceColor = mix(surfaceColor, magmaCol * 0.5, lava * 0.5);
-    emissiveColor = magmaCol * lava * 1.55 * nightAmplify;
+    float nightAmplify = mix(1.35, 0.85, smoothstep(-0.25, 0.45, macroNdotL));
+    surfaceColor = mix(surfaceColor, magmaCol * 0.45, lava * 0.55);
+    emissiveColor = magmaCol * lava * 1.32 * nightAmplify;
 
-    bumpStrength = mix(0.10, 0.01, lava);
-    specMask = mix(0.34, 0.04, lava);
-    specPower = 38.0;
-    twilightTint = vec3(1.00, 0.36, 0.18);
+    bumpStrength = mix(0.11, 0.01, lava);
+    specMask = mix(0.36, 0.05, lava);
+    specPower = 34.0;
+    twilightTint = vec3(1.00, 0.42, 0.22);
   }
   // ── Type 2: Web Platforms (Saturnian Golden Gas Giant) ──
   else if (u_type < 2.5) {
@@ -766,15 +763,15 @@ void main() {
     outerTint = vec3(1.00, 0.94, 0.82);
     baseOpacity = 0.84;
   } else {
-    // Applied Vision gossamer crystalline sapphire-ice ring system
-    radialProfile = smoothstep(0.06, 0.22, rn) * smoothstep(1.0, 0.82, rn);
-    float mainGap = smoothstep(0.022, 0.060, abs(rn - 0.52));
-    float outerBand = smoothstep(0.010, 0.026, abs(rn - 0.79));
-    gaps = mainGap * (0.35 + 0.65 * outerBand);
+    // Applied Vision gossamer crystalline sapphire-ice ring system (delicate & translucent)
+    radialProfile = smoothstep(0.10, 0.32, rn) * smoothstep(1.0, 0.78, rn);
+    float mainGap = smoothstep(0.020, 0.068, abs(rn - 0.54));
+    float outerBand = smoothstep(0.012, 0.030, abs(rn - 0.79));
+    gaps = mainGap * (0.45 + 0.55 * outerBand);
 
-    innerTint = mix(vec3(0.38, 0.52, 0.96), vec3(0.76, 0.90, 1.00), rn);
-    outerTint = vec3(0.92, 0.97, 1.00);
-    baseOpacity = 0.64;
+    innerTint = mix(vec3(0.46, 0.56, 0.92), vec3(0.78, 0.88, 1.00), rn);
+    outerTint = vec3(0.90, 0.94, 1.00);
+    baseOpacity = 0.42;
   }
 
   // Forward/back-scattering ice phase boost when viewed near solar alignment

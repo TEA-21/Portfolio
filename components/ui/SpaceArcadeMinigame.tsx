@@ -74,13 +74,34 @@ export function SpaceArcadeMinigame() {
   const handleStart = useCallback(() => {
     ensureAudioResumed();
     playRetroMenuSound();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     engineRef.current?.startNewRun();
   }, []);
 
   const handleTogglePause = useCallback(() => {
     playRetroMenuSound();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     engineRef.current?.togglePause();
   }, []);
+
+  // Mirror active game state to document.body.dataset.state while arcade stage is open
+  useEffect(() => {
+    if (!isMinigameOpen) return;
+    const stateMap: Record<ArcadeHudSnapshot["state"], string> = {
+      TITLE: "title",
+      PLAYING: "playing",
+      PAUSED: "paused",
+      GAME_OVER: "gameover",
+    };
+    document.body.dataset.state = stateMap[hud.state];
+    return () => {
+      delete document.body.dataset.state;
+    };
+  }, [isMinigameOpen, hud.state]);
 
   // Lock page scroll while full-bleed stage is open
   useEffect(() => {
@@ -161,14 +182,25 @@ export function SpaceArcadeMinigame() {
       engine.handleKeyUp(e.code);
     };
 
+    const handleBlur = () => {
+      engine.clearInputs();
+    };
+    const handleVisibilityChange = () => {
+      if (document.hidden) engine.clearInputs();
+    };
+
     window.addEventListener("resize", handleResize);
     window.addEventListener("keydown", handleKeyDown, { passive: false });
     window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       engine.destroy();
       engineRef.current = null;
     };
@@ -354,7 +386,7 @@ export function SpaceArcadeMinigame() {
 
       {/* ── Boss Integrity Bar (Top Center Below Header) ───────────── */}
       {hud.state === "PLAYING" && hud.boss && (
-        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20 w-[min(460px,calc(100vw-2rem))] px-4 py-2 rounded-xl bg-[#070b17]/80 border border-white/10 backdrop-blur-md">
+        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20 w-[min(460px,calc(100vw-2rem))] px-4 py-2 rounded-xl bg-[#070b17]/92 border border-white/12">
           <div className="flex items-center justify-between text-xs font-mono mb-1.5">
             <span className="font-semibold text-white">{hud.boss.name}</span>
             <span className="text-slate-300 tabular-nums">
@@ -428,22 +460,22 @@ export function SpaceArcadeMinigame() {
         </div>
       )}
 
-      {/* ── TITLE OVERLAY (Translucent over Live Animated Starfield) ── */}
+      {/* ── TITLE OVERLAY (Framed cleanly below ARIA's live showcase hover zone) ── */}
       {hud.state === "TITLE" && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-[#030712]/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-2xl border border-white/12 bg-[#070b17]/90 p-7 md:p-8 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.9)] text-center">
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 pt-32 sm:pt-36 bg-[#030712]/35 pointer-events-none">
+          <div className="pointer-events-auto w-full max-w-md rounded-2xl border border-white/12 bg-[#070b17]/94 p-6 md:p-7 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.9)] text-center">
             <h1 className="font-mono text-3xl md:text-4xl font-bold tracking-tight text-white [text-wrap:balance]">
               Starfall Overdrive
             </h1>
 
-            <p className="mt-3 font-sans text-sm text-slate-300 leading-relaxed">
-              Pilot ARIA through escalating enemy waves, graze incoming fire to multiply your
-              combo, collect weapon upgrades, and defeat multi-phase bosses.
+            <p className="mt-2.5 font-sans text-sm text-slate-300 leading-relaxed">
+              Fly as ARIA through fast-escalating squadrons, graze enemy fire to multiply your
+              combo, and break multi-phase cosmic bosses.
             </p>
 
             {/* Unboxed Local Records Metadata */}
             {records.bestScore > 0 && (
-              <div className="mt-5 flex items-center justify-center gap-2.5 text-xs font-mono tabular-nums text-slate-400">
+              <div className="mt-4 flex items-center justify-center gap-2.5 text-xs font-mono tabular-nums text-slate-400">
                 <span>
                   Best <strong className="text-starlight-gold">{records.bestScore.toLocaleString()}</strong>
                 </span>
@@ -459,7 +491,7 @@ export function SpaceArcadeMinigame() {
             )}
 
             {/* Clean Control Legend */}
-            <div className="mt-6 pt-5 border-t border-white/10 grid grid-cols-3 gap-3 text-left font-sans text-xs">
+            <div className="mt-5 pt-4 border-t border-white/10 grid grid-cols-3 gap-3 text-left font-sans text-xs">
               <div>
                 <div className="font-mono text-[11px] font-semibold text-slate-200">Move</div>
                 <div className="text-slate-400 mt-0.5">Mouse, Touch, or WASD</div>
@@ -474,9 +506,10 @@ export function SpaceArcadeMinigame() {
               </div>
             </div>
 
-            <div className="mt-7 flex items-center justify-center gap-3">
+            <div className="mt-6 flex items-center justify-center gap-3">
               <button
                 type="button"
+                data-start="true"
                 onClick={handleStart}
                 className="px-6 py-2.5 rounded-lg bg-starlight-gold text-void-black font-mono text-sm font-bold hover:bg-amber-300 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
@@ -496,8 +529,8 @@ export function SpaceArcadeMinigame() {
 
       {/* ── PAUSED OVERLAY ─────────────────────────────────────────── */}
       {hud.state === "PAUSED" && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-[#030712]/70 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#070b17]/95 p-7 text-center shadow-[0_24px_64px_-12px_rgba(0,0,0,0.9)]">
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-[#030712]/78">
+          <div className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#070b17]/96 p-7 text-center shadow-[0_24px_64px_-12px_rgba(0,0,0,0.9)]">
             <h2 className="font-mono text-2xl font-bold text-white">Mission Paused</h2>
             <p className="mt-2 font-mono text-xs text-slate-400 tabular-nums">
               Wave {hud.wave} · Score {hud.score.toLocaleString()}
@@ -532,8 +565,8 @@ export function SpaceArcadeMinigame() {
 
       {/* ── GAME OVER OVERLAY ──────────────────────────────────────── */}
       {hud.state === "GAME_OVER" && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-[#030712]/75 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-white/12 bg-[#070b17]/95 p-7 md:p-8 text-center shadow-[0_24px_64px_-12px_rgba(0,0,0,0.92)]">
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-[#030712]/80">
+          <div className="w-full max-w-md rounded-2xl border border-white/12 bg-[#070b17]/96 p-7 md:p-8 text-center shadow-[0_24px_64px_-12px_rgba(0,0,0,0.92)]">
             <h2 className="font-mono text-2xl md:text-3xl font-bold text-white">
               Mission Complete
             </h2>
@@ -581,6 +614,7 @@ export function SpaceArcadeMinigame() {
             <div className="mt-7 flex items-center justify-center gap-3">
               <button
                 type="button"
+                data-start="true"
                 onClick={handleStart}
                 className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-starlight-gold text-void-black font-mono text-sm font-bold hover:bg-amber-300 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
               >

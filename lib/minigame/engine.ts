@@ -19,6 +19,18 @@ import {
   saveArcadeRun,
 } from "./types";
 import {
+  WaveProfile,
+  computeAdaptiveSpawnDelay,
+  getWaveProfile,
+  selectFormation,
+} from "./difficulty";
+import {
+  drawAriaMascot,
+  drawBossCharacter,
+  drawEnemyCharacter,
+  drawPowerUpCapsule,
+} from "./sprites";
+import {
   playBlasterShotSound,
   playBossExplosionSound,
   playBossWarningSound,
@@ -247,6 +259,8 @@ export class StarfallOverdriveEngine {
   private waveQueueTimer = 0;
   private waveEnemiesRemainingToSpawn = 0;
   private waveSpawnElapsed = 0;
+  private waveProfile: WaveProfile = getWaveProfile(1);
+  private waveSurgeTriggered = false;
   private bossActiveWave = false;
 
   // Combo & Stats
@@ -257,18 +271,19 @@ export class StarfallOverdriveEngine {
   private grazes = 0;
   private bossesDefeated = 0;
 
-  // Player State
+  // Player State (ARIA Cadet Mascot)
   private player = {
     x: 640,
     y: 520,
     vx: 0,
     vy: 0,
     tilt: 0,
-    radius: 13,
-    grazeRadius: 42,
+    radius: 14,
+    grazeRadius: 44,
     hull: MAX_HULL,
     shieldActive: true,
     invulnTimer: 0,
+    hurtTimer: 0,
     dashTimer: 0,
     dashCooldown: 0,
     dashDirX: 0,
@@ -410,7 +425,8 @@ export class StarfallOverdriveEngine {
     this.centerPlayer();
     this.player.hull = MAX_HULL;
     this.player.shieldActive = true;
-    this.player.invulnTimer = 1.2;
+    this.player.invulnTimer = 1.25;
+    this.player.hurtTimer = 0;
     this.player.dashTimer = 0;
     this.player.dashCooldown = 0;
     this.player.fireCooldown = 0;
@@ -418,6 +434,7 @@ export class StarfallOverdriveEngine {
     this.player.weaponMode = "twin";
     this.player.weaponTimer = 0;
     this.player.empCharges = 1;
+    this.keys.clear();
 
     this.state = "PLAYING";
     this.beginWave(1);
@@ -501,6 +518,11 @@ export class StarfallOverdriveEngine {
 
   public handleKeyUp(code: string): void {
     this.keys.delete(code);
+  }
+
+  public clearInputs(): void {
+    this.keys.clear();
+    this.pointerActive = false;
   }
 
   public triggerDash(): void {
@@ -671,200 +693,210 @@ export class StarfallOverdriveEngine {
 
   private beginWave(waveNum: number): void {
     this.wave = waveNum;
+    this.waveProfile = getWaveProfile(waveNum);
     this.waveSpawnElapsed = 0;
-    this.waveQueueTimer = 0.85;
-    this.bossActiveWave = waveNum % 3 === 0;
+    this.waveSurgeTriggered = false;
+    this.waveQueueTimer = this.waveProfile.initialDelay;
+    this.bossActiveWave = this.waveProfile.isBossWave;
 
-    if (this.bossActiveWave) {
-      const bossIndex = Math.floor((waveNum / 3 - 1) % 3);
-      const archetypes: BossArchetype[] = ["dreadnought", "pulsar", "singularity"];
-      const arch = archetypes[bossIndex];
+    if (this.bossActiveWave && this.waveProfile.bossArchetype) {
+      const arch = this.waveProfile.bossArchetype;
       this.waveBanner = `Boss Incoming · ${BOSS_NAMES[arch]}`;
-      this.waveBannerTimer = 2.6;
+      this.waveBannerTimer = 2.4;
       this.waveEnemiesRemainingToSpawn = 0;
       playBossWarningSound();
       this.spawnBoss(arch, waveNum);
     } else {
-      this.waveBanner = `Wave ${waveNum}`;
-      this.waveBannerTimer = 1.9;
-      this.waveEnemiesRemainingToSpawn = 8 + waveNum * 3;
+      this.waveBanner = waveNum === 1 ? "Wave 1 · Starfall Sector" : `Wave ${waveNum}`;
+      this.waveBannerTimer = 1.6;
+      this.waveEnemiesRemainingToSpawn = this.waveProfile.totalEnemies;
     }
 
     this.pushHud(true);
   }
 
   private spawnBoss(archetype: BossArchetype, waveNum: number): void {
-    const scale = 1 + (waveNum - 3) * 0.2;
-    const maxHp = Math.round(95 * scale);
-    const turretHp = Math.round(28 * scale);
+    const scale = 1 + (waveNum - 3) * 0.24;
+    const maxHp = Math.round(108 * scale);
+    const turretHp = Math.round(30 * scale);
 
     this.boss = {
       archetype,
       name: BOSS_NAMES[archetype],
       x: this.width * 0.5,
-      y: -90,
-      targetY: Math.max(132, Math.min(180, this.height * 0.22)),
-      vx: 115 + waveNum * 8,
+      y: -95,
+      targetY: Math.max(132, Math.min(182, this.height * 0.22)),
+      vx: 138 + waveNum * 11,
       hp: maxHp,
       maxHp,
-      radius: 44,
+      radius: 46,
       age: 0,
       phase: 1,
       hitFlash: 0,
-      patternTimer: 1.5,
+      patternTimer: 1.05,
       patternIndex: 0,
       spiralAngle: 0,
       laserCharge: 0,
       laserAngle: Math.PI / 2,
       turrets: [
-        { offsetX: -66, offsetY: 12, hp: turretHp, maxHp: turretHp, alive: true, hitFlash: 0, fireCooldown: 1.6 },
-        { offsetX: 66, offsetY: 12, hp: turretHp, maxHp: turretHp, alive: true, hitFlash: 0, fireCooldown: 1.9 },
+        { offsetX: -68, offsetY: 12, hp: turretHp, maxHp: turretHp, alive: true, hitFlash: 0, fireCooldown: 1.15 },
+        { offsetX: 68, offsetY: 12, hp: turretHp, maxHp: turretHp, alive: true, hitFlash: 0, fireCooldown: 1.45 },
       ],
     };
   }
 
-  private spawnFormation(): void {
+  private spawnFormation(forcedKind?: EnemyKind, forcedCount?: number): void {
     const w = this.width;
-    const roll = Math.random();
-    const diff = 1 + (this.wave - 1) * 0.14;
+    const profile = this.waveProfile;
+    const diff = profile.hpScale;
+    const choice = forcedKind
+      ? { kind: forcedKind, count: forcedCount ?? 1 }
+      : selectFormation(this.wave, this.waveEnemiesRemainingToSpawn, this.waveSpawnElapsed, Math.random());
 
-    if (roll < 0.34) {
-      // V-Formation of Dart Interceptors
-      const count = Math.min(4, Math.max(2, this.waveEnemiesRemainingToSpawn));
+    const count = choice.count;
+
+    if (choice.kind === "dart") {
+      // Aggressive V-Formation of Viper Dart Interceptors
       const centerX = clamp(120 + Math.random() * (w - 240), 100, w - 100);
       for (let i = 0; i < count; i++) {
-        const spread = (i - (count - 1) / 2) * 56;
+        const spread = (i - (count - 1) / 2) * 54;
         this.enemies.push({
           id: this.nextEnemyId++,
           kind: "dart",
           x: clamp(centerX + spread, 48, w - 48),
-          y: -36 - Math.abs(spread) * 0.55,
-          vx: (i % 2 === 0 ? 1 : -1) * 35,
-          vy: (130 + this.wave * 9) * (0.95 + Math.random() * 0.15),
+          y: -34 - Math.abs(spread) * 0.5,
+          vx: (i % 2 === 0 ? 1 : -1) * 48,
+          vy: (155 + this.wave * 13) * (0.95 + Math.random() * 0.16),
           hp: Math.round(2 * diff),
           maxHp: Math.round(2 * diff),
-          radius: 16,
+          radius: 17,
           age: 0,
-          fireCooldown: 0.75 + Math.random() * 0.85,
+          fireCooldown: (0.48 + Math.random() * 0.55) * profile.fireRateScale,
           angle: Math.PI / 2,
           rotSpeed: 0,
           hitFlash: 0,
-          scoreValue: 120,
+          scoreValue: 130,
           aimTimer: 0,
           aimAngle: Math.PI / 2,
           targetY: 160,
-          phaseOffset: i * 1.1,
+          phaseOffset: i * 1.15,
           guaranteedDrop: false,
         });
       }
-      this.waveEnemiesRemainingToSpawn -= count;
-    } else if (roll < 0.56) {
-      // Hex Turret Drone
-      const count = Math.min(2, this.waveEnemiesRemainingToSpawn);
+      if (!forcedKind) this.waveEnemiesRemainingToSpawn = Math.max(0, this.waveEnemiesRemainingToSpawn - count);
+    } else if (choice.kind === "hex") {
+      // Aegis Prism Sentinel Drones
       for (let i = 0; i < count; i++) {
-        const px = count === 2 ? w * (i === 0 ? 0.3 : 0.7) + (Math.random() * 80 - 40) : 110 + Math.random() * (w - 220);
+        const slot = count === 1 ? 0.25 + Math.random() * 0.5 : (i + 0.5) / count;
+        const px = w * slot + (Math.random() * 70 - 35);
         this.enemies.push({
           id: this.nextEnemyId++,
           kind: "hex",
           x: clamp(px, 64, w - 64),
-          y: -40,
-          vx: (Math.random() - 0.5) * 45,
-          vy: 120,
+          y: -40 - i * 24,
+          vx: (Math.random() - 0.5) * 58,
+          vy: 148 + this.wave * 8,
           hp: Math.round(5 * diff),
           maxHp: Math.round(5 * diff),
-          radius: 20,
+          radius: 21,
           age: 0,
-          fireCooldown: 1.2 + i * 0.4,
+          fireCooldown: (0.85 + i * 0.3) * profile.fireRateScale,
           angle: 0,
-          rotSpeed: 1.4,
+          rotSpeed: 1.7 + this.wave * 0.14,
           hitFlash: 0,
-          scoreValue: 220,
+          scoreValue: 240,
           aimTimer: 0,
           aimAngle: 0,
-          targetY: 115 + Math.random() * Math.min(180, this.height * 0.25),
+          targetY: 108 + Math.random() * Math.min(180, this.height * 0.26),
           phaseOffset: Math.random() * Math.PI * 2,
           guaranteedDrop: false,
         });
       }
-      this.waveEnemiesRemainingToSpawn -= count;
-    } else if (roll < 0.74 && this.wave >= 2) {
-      // Sniper Cruiser with Telegraphed Laser Lance
-      const x = 90 + Math.random() * (w - 180);
-      this.enemies.push({
-        id: this.nextEnemyId++,
-        kind: "sniper",
-        x,
-        y: -44,
-        vx: 0,
-        vy: 135,
-        hp: Math.round(4 * diff),
-        maxHp: Math.round(4 * diff),
-        radius: 18,
-        age: 0,
-        fireCooldown: 1.5,
-        angle: Math.PI / 2,
-        rotSpeed: 0,
-        hitFlash: 0,
-        scoreValue: 260,
-        aimTimer: 0,
-        aimAngle: Math.PI / 2,
-        targetY: 105 + Math.random() * 90,
-        phaseOffset: Math.random() * 6,
-        guaranteedDrop: false,
-      });
-      this.waveEnemiesRemainingToSpawn -= 1;
-    } else if (roll < 0.9) {
-      // Splitter Crystalline Asteroid
-      const x = 80 + Math.random() * (w - 160);
-      this.enemies.push({
-        id: this.nextEnemyId++,
-        kind: "asteroid",
-        x,
-        y: -48,
-        vx: (Math.random() - 0.5) * 70,
-        vy: 85 + Math.random() * 45,
-        hp: Math.round(5 * diff),
-        maxHp: Math.round(5 * diff),
-        radius: 24,
-        age: 0,
-        fireCooldown: 99,
-        angle: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() > 0.5 ? 1 : -1) * (0.9 + Math.random() * 1.1),
-        hitFlash: 0,
-        scoreValue: 180,
-        aimTimer: 0,
-        aimAngle: 0,
-        targetY: this.height + 80,
-        phaseOffset: 0,
-        guaranteedDrop: false,
-      });
-      this.waveEnemiesRemainingToSpawn -= 1;
+      if (!forcedKind) this.waveEnemiesRemainingToSpawn = Math.max(0, this.waveEnemiesRemainingToSpawn - count);
+    } else if (choice.kind === "sniper") {
+      // Rail-Valkyrie Hunter(s) with crisp telegraphed lock-on lance
+      for (let i = 0; i < count; i++) {
+        const x = count === 2
+          ? w * (i === 0 ? 0.22 : 0.78) + (Math.random() * 60 - 30)
+          : 90 + Math.random() * (w - 180);
+        this.enemies.push({
+          id: this.nextEnemyId++,
+          kind: "sniper",
+          x: clamp(x, 70, w - 70),
+          y: -44,
+          vx: 0,
+          vy: 165 + this.wave * 8,
+          hp: Math.round(4 * diff),
+          maxHp: Math.round(4 * diff),
+          radius: 19,
+          age: 0,
+          fireCooldown: (0.85 + i * 0.35) * profile.fireRateScale,
+          angle: Math.PI / 2,
+          rotSpeed: 0,
+          hitFlash: 0,
+          scoreValue: 280,
+          aimTimer: 0,
+          aimAngle: Math.PI / 2,
+          targetY: 96 + Math.random() * 95,
+          phaseOffset: Math.random() * 6,
+          guaranteedDrop: false,
+        });
+      }
+      if (!forcedKind) this.waveEnemiesRemainingToSpawn = Math.max(0, this.waveEnemiesRemainingToSpawn - count);
+    } else if (choice.kind === "asteroid") {
+      // Obsidian Star-Geode Splitter Asteroid(s)
+      for (let i = 0; i < count; i++) {
+        const x = 80 + Math.random() * (w - 160);
+        this.enemies.push({
+          id: this.nextEnemyId++,
+          kind: "asteroid",
+          x,
+          y: -48 - i * 32,
+          vx: (Math.random() - 0.5) * 95,
+          vy: 108 + this.wave * 8 + Math.random() * 45,
+          hp: Math.round(4.5 * diff),
+          maxHp: Math.round(4.5 * diff),
+          radius: 25,
+          age: 0,
+          fireCooldown: 99,
+          angle: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() > 0.5 ? 1 : -1) * (1.1 + Math.random() * 1.2),
+          hitFlash: 0,
+          scoreValue: 190,
+          aimTimer: 0,
+          aimAngle: 0,
+          targetY: this.height + 80,
+          phaseOffset: 0,
+          guaranteedDrop: false,
+        });
+      }
+      if (!forcedKind) this.waveEnemiesRemainingToSpawn = Math.max(0, this.waveEnemiesRemainingToSpawn - count);
     } else {
-      // Heavy Shielded Cruiser (Guaranteed Power-Up Carrier)
+      // Nebula Bastion Heavy Cruiser (Guaranteed Power-Up Carrier)
       const x = 130 + Math.random() * (w - 260);
       this.enemies.push({
         id: this.nextEnemyId++,
         kind: "cruiser",
         x,
-        y: -52,
-        vx: (Math.random() > 0.5 ? 1 : -1) * 52,
-        vy: 105,
-        hp: Math.round(10 * diff),
-        maxHp: Math.round(10 * diff),
-        radius: 26,
+        y: -54,
+        vx: (Math.random() > 0.5 ? 1 : -1) * (66 + this.wave * 5),
+        vy: 128,
+        hp: Math.round(9.5 * diff),
+        maxHp: Math.round(9.5 * diff),
+        radius: 27,
         age: 0,
-        fireCooldown: 1.35,
+        fireCooldown: 0.95 * profile.fireRateScale,
         angle: Math.PI / 2,
         rotSpeed: 0,
         hitFlash: 0,
-        scoreValue: 420,
+        scoreValue: 450,
         aimTimer: 0,
         aimAngle: Math.PI / 2,
-        targetY: 120 + Math.random() * 95,
+        targetY: 112 + Math.random() * 90,
         phaseOffset: Math.random() * Math.PI * 2,
         guaranteedDrop: true,
       });
-      this.waveEnemiesRemainingToSpawn -= 1;
+      if (!forcedKind) this.waveEnemiesRemainingToSpawn = Math.max(0, this.waveEnemiesRemainingToSpawn - 1);
     }
   }
 
@@ -876,7 +908,7 @@ export class StarfallOverdriveEngine {
     this.clock += dt;
 
     // Always animate parallax stars & nebulae (even on Title screen)
-    const starSpeedMul = this.state === "PLAYING" ? 1 : 0.42;
+    const starSpeedMul = this.state === "PLAYING" ? 1.15 : 0.48;
     for (const s of this.stars) {
       s.y += s.z * 95 * starSpeedMul * dt;
       if (s.y > this.height + 4) {
@@ -892,11 +924,12 @@ export class StarfallOverdriveEngine {
       }
     }
 
-    // Idle hover animation on TITLE screen
+    // Idle ARIA hover showcase in unobstructed upper starry band on TITLE screen
     if (this.state === "TITLE") {
-      this.player.x = this.width * 0.5 + Math.sin(this.clock * 1.1) * 34;
-      this.player.y = this.height * 0.74 + Math.cos(this.clock * 1.7) * 10;
-      this.player.tilt = Math.cos(this.clock * 1.1) * 0.2;
+      this.player.x = this.width * 0.5 + Math.sin(this.clock * 1.25) * 44;
+      this.player.y = Math.max(108, this.height * 0.17) + Math.cos(this.clock * 2.1) * 9;
+      this.player.vx = Math.cos(this.clock * 1.25) * 55;
+      this.player.tilt = Math.cos(this.clock * 1.25) * 0.24;
       this.emitThrusterParticle();
       this.updateParticles(dt);
       return;
@@ -963,6 +996,7 @@ export class StarfallOverdriveEngine {
   private updatePlayer(dt: number): void {
     const p = this.player;
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if (p.hurtTimer > 0) p.hurtTimer = Math.max(0, p.hurtTimer - dt);
     if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
     if (p.muzzleFlash > 0) p.muzzleFlash = Math.max(0, p.muzzleFlash - dt);
 
@@ -1012,8 +1046,8 @@ export class StarfallOverdriveEngine {
       p.y += (targetY - p.y) * followRate;
     }
 
-    p.x = clamp(p.x, 26, this.width - 26);
-    p.y = clamp(p.y, 70, this.height - 34);
+    p.x = clamp(p.x, 44, this.width - 44);
+    p.y = clamp(p.y, 76, this.height - 46);
 
     // Smooth banking roll tilt
     const deltaX = (p.x - prevX) / Math.max(dt, 0.008);
@@ -1115,12 +1149,12 @@ export class StarfallOverdriveEngine {
 
   private emitThrusterParticle(): void {
     const p = this.player;
-    for (const side of [-7, 7]) {
+    for (const side of [-12, 12]) {
       this.particles.push({
         x: p.x + side + (Math.random() - 0.5) * 2.5,
         y: p.y + 18,
-        vx: (Math.random() - 0.5) * 24 - p.vx * 0.08,
-        vy: 140 + Math.random() * 90,
+        vx: (Math.random() - 0.5) * 22 - p.vx * 0.08,
+        vy: 145 + Math.random() * 95,
         size: 2.2 + Math.random() * 2.2,
         color: p.dashTimer > 0 ? "#c4b5fd" : Math.random() > 0.35 ? "#fbbf24" : "#f97316",
         life: 0.16 + Math.random() * 0.08,
@@ -1143,12 +1177,28 @@ export class StarfallOverdriveEngine {
       return;
     }
 
+    // Mid-wave tactical surge once half the wave spawns — keeps pacing sharp and exciting
+    if (
+      !this.waveSurgeTriggered &&
+      this.waveEnemiesRemainingToSpawn > 0 &&
+      this.waveEnemiesRemainingToSpawn <= this.waveProfile.surgeThresholdRemaining
+    ) {
+      this.waveSurgeTriggered = true;
+      this.spawnFormation("sniper", this.wave >= 4 ? 2 : 1);
+      if (this.wave >= 2) {
+        this.spawnFormation("dart", 3);
+      }
+    }
+
     if (this.waveEnemiesRemainingToSpawn > 0) {
       this.waveQueueTimer -= dt;
+      // If screen clears quickly, pull next formation in immediately with zero dead air
+      if (this.enemies.length === 0 && this.waveQueueTimer > 0.26) {
+        this.waveQueueTimer = 0.26;
+      }
       if (this.waveQueueTimer <= 0) {
         this.spawnFormation();
-        const baseInterval = Math.max(0.75, 1.85 - this.wave * 0.1);
-        this.waveQueueTimer = baseInterval;
+        this.waveQueueTimer = computeAdaptiveSpawnDelay(this.waveProfile, this.enemies.length);
       }
     } else if (this.enemies.length === 0) {
       this.waveQueueTimer -= dt;
@@ -1276,6 +1326,9 @@ export class StarfallOverdriveEngine {
 
   private updateEnemies(dt: number): void {
     const p = this.player;
+    const profile = this.waveProfile;
+    const bSpd = profile.bulletSpeedScale;
+    const fScale = profile.fireRateScale;
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -1283,64 +1336,78 @@ export class StarfallOverdriveEngine {
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
 
       if (e.kind === "dart") {
-        e.x += Math.sin(e.age * 3.2 + e.phaseOffset) * 115 * dt;
+        const swayVx = Math.sin(e.age * 3.6 + e.phaseOffset) * (132 + this.wave * 8);
+        e.vx = swayVx;
+        e.x += swayVx * dt;
         e.y += e.vy * dt;
         e.fireCooldown -= dt;
-        if (e.fireCooldown <= 0 && e.y > 40 && e.y < this.height * 0.68) {
-          e.fireCooldown = Math.max(1.15, 1.9 - this.wave * 0.06);
+        if (e.fireCooldown <= 0 && e.y > 32 && e.y < this.height * 0.74) {
+          e.fireCooldown = Math.max(0.78, 1.38 * fScale);
           const ang = Math.atan2(p.y - e.y, p.x - e.x);
-          this.spawnEnemyBullet(e.x, e.y + 12, Math.cos(ang) * 280, Math.sin(ang) * 280, 5, "#f43f5e");
+          const burst = profile.dartBurstCount;
+          for (let b = 0; b < burst; b++) {
+            const spread = burst === 1 ? 0 : (b - (burst - 1) / 2) * 0.14;
+            const spd = (295 + b * 24) * bSpd;
+            this.spawnEnemyBullet(
+              e.x,
+              e.y + 12,
+              Math.cos(ang + spread) * spd,
+              Math.sin(ang + spread) * spd,
+              5,
+              "#f43f5e"
+            );
+          }
         }
       } else if (e.kind === "hex") {
         if (e.y < e.targetY) {
           e.y += e.vy * dt;
         } else {
-          e.x += Math.sin(e.age * 1.6 + e.phaseOffset) * 75 * dt;
-          e.y += 18 * dt;
+          e.x += Math.sin(e.age * 1.9 + e.phaseOffset) * (88 + this.wave * 6) * dt;
+          e.y += 22 * dt;
         }
         e.angle += e.rotSpeed * dt;
         e.fireCooldown -= dt;
-        if (e.fireCooldown <= 0 && e.y > 50 && e.y < this.height * 0.72) {
-          e.fireCooldown = Math.max(1.55, 2.35 - this.wave * 0.06);
-          const count = 6;
+        if (e.fireCooldown <= 0 && e.y > 42 && e.y < this.height * 0.76) {
+          e.fireCooldown = Math.max(1.05, 1.78 * fScale);
+          const count = profile.hexVolleyCount;
+          const spd = 225 * bSpd;
           for (let k = 0; k < count; k++) {
             const ang = e.angle + (k / count) * Math.PI * 2;
-            this.spawnEnemyBullet(e.x, e.y, Math.cos(ang) * 215, Math.sin(ang) * 215, 5, "#fb7185");
+            this.spawnEnemyBullet(e.x, e.y, Math.cos(ang) * spd, Math.sin(ang) * spd, 5, "#fb7185");
           }
         }
       } else if (e.kind === "sniper") {
         if (e.y < e.targetY) {
           e.y += e.vy * dt;
         } else {
-          e.x += Math.sin(e.age * 1.1 + e.phaseOffset) * 42 * dt;
-          e.y += 10 * dt;
+          e.x += Math.sin(e.age * 1.3 + e.phaseOffset) * 54 * dt;
+          e.y += 12 * dt;
         }
         e.fireCooldown -= dt;
-        if (e.fireCooldown <= 0 && e.aimTimer <= 0 && e.y > 55) {
-          // Begin clear 0.85s laser lock-on telegraph
-          e.aimTimer = 0.85;
+        if (e.fireCooldown <= 0 && e.aimTimer <= 0 && e.y > 44) {
+          // Crisp 0.72s laser lock-on telegraph
+          e.aimTimer = 0.72;
           e.aimAngle = Math.atan2(p.y - e.y, p.x - e.x);
         }
         if (e.aimTimer > 0) {
-          // Track softly for the first 0.5s, then lock angle for fair dodging
-          if (e.aimTimer > 0.35) {
+          if (e.aimTimer > 0.30) {
             e.aimAngle = Math.atan2(p.y - e.y, p.x - e.x);
           }
           e.aimTimer -= dt;
           if (e.aimTimer <= 0) {
-            // Fire 3-bolt high-velocity lance
+            // Fire 3-bolt high-velocity railgun lance
             for (let s = 0; s < 3; s++) {
-              const spd = 470 + s * 55;
+              const spd = (490 + s * 62) * Math.min(1.38, bSpd);
               this.spawnEnemyBullet(
-                e.x + Math.cos(e.aimAngle) * 14,
-                e.y + Math.sin(e.aimAngle) * 14,
+                e.x + Math.cos(e.aimAngle) * 16,
+                e.y + Math.sin(e.aimAngle) * 16,
                 Math.cos(e.aimAngle) * spd,
                 Math.sin(e.aimAngle) * spd,
                 5.5,
                 "#f43f5e"
               );
             }
-            e.fireCooldown = 2.45;
+            e.fireCooldown = Math.max(1.35, 1.95 * fScale);
           }
         }
       } else if (e.kind === "asteroid" || e.kind === "shard") {
@@ -1357,15 +1424,18 @@ export class StarfallOverdriveEngine {
         } else {
           e.x += e.vx * dt;
           if (e.x < 70 || e.x > this.width - 70) e.vx *= -1;
-          e.y += 14 * dt;
+          e.y += 16 * dt;
         }
         e.fireCooldown -= dt;
-        if (e.fireCooldown <= 0 && e.y > 55) {
-          e.fireCooldown = 1.85;
+        if (e.fireCooldown <= 0 && e.y > 46) {
+          e.fireCooldown = Math.max(1.15, 1.55 * fScale);
           const baseAng = Math.atan2(p.y - e.y, p.x - e.x);
-          for (const spread of [-0.32, -0.16, 0, 0.16, 0.32]) {
-            const ang = baseAng + spread;
-            this.spawnEnemyBullet(e.x, e.y + 18, Math.cos(ang) * 245, Math.sin(ang) * 245, 5.5, "#f43f5e");
+          const fanCount = profile.cruiserSpreadCount;
+          const half = (fanCount - 1) / 2;
+          const spd = 258 * bSpd;
+          for (let f = 0; f < fanCount; f++) {
+            const ang = baseAng + (f - half) * 0.15;
+            this.spawnEnemyBullet(e.x, e.y + 18, Math.cos(ang) * spd, Math.sin(ang) * spd, 5.5, "#f43f5e");
           }
         }
       }
@@ -1378,7 +1448,7 @@ export class StarfallOverdriveEngine {
         continue;
       }
 
-      // Direct collision with player
+      // Direct collision with ARIA
       const cr = e.radius + p.radius - 3;
       if (distSq(e.x, e.y, p.x, p.y) <= cr * cr) {
         this.damagePlayer();
@@ -1403,17 +1473,18 @@ export class StarfallOverdriveEngine {
       return;
     }
 
-    // Phase 2 transition at 50% HP
+    // Phase 2 transition at 50% HP — summon Viper Dart escorts & accelerate patterns
     if (boss.phase === 1 && boss.hp <= boss.maxHp * 0.5) {
       boss.phase = 2;
       this.triggerShake(10, 0.32);
-      this.spawnShockwave(boss.x, boss.y, 180, "#f43f5e", 3.5, 0.45);
+      this.spawnShockwave(boss.x, boss.y, 190, "#f43f5e", 3.5, 0.45);
       this.spawnFloatingText(boss.x, boss.y - 54, "PHASE 2 · OVERDRIVE", "#f43f5e", 14);
       playBossWarningSound();
+      this.spawnFormation("dart", 2);
     }
 
     // Horizontal patrol + subtle vertical bob
-    const speedMul = boss.phase === 2 ? 1.38 : 1;
+    const speedMul = boss.phase === 2 ? 1.44 : 1.08;
     boss.x += boss.vx * speedMul * dt;
     const margin = Math.min(130, this.width * 0.16);
     if (boss.x < margin) {
@@ -1423,7 +1494,7 @@ export class StarfallOverdriveEngine {
       boss.x = this.width - margin;
       boss.vx = -Math.abs(boss.vx);
     }
-    boss.y = boss.targetY + Math.sin(boss.age * 1.9) * 14;
+    boss.y = boss.targetY + Math.sin(boss.age * 2.1) * 16;
 
     // Wing Turrets Firing
     for (const t of boss.turrets) {
@@ -1431,51 +1502,51 @@ export class StarfallOverdriveEngine {
       if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - dt);
       t.fireCooldown -= dt;
       if (t.fireCooldown <= 0) {
-        t.fireCooldown = boss.phase === 2 ? 1.35 : 1.85;
+        t.fireCooldown = boss.phase === 2 ? 1.05 : 1.45;
         const tx = boss.x + t.offsetX;
         const ty = boss.y + t.offsetY;
         const ang = Math.atan2(this.player.y - ty, this.player.x - tx);
-        for (const d of [-0.14, 0.14]) {
-          this.spawnEnemyBullet(tx, ty + 10, Math.cos(ang + d) * 255, Math.sin(ang + d) * 255, 5.5, "#fb7185");
+        for (const d of [-0.15, 0.15]) {
+          this.spawnEnemyBullet(tx, ty + 12, Math.cos(ang + d) * 285, Math.sin(ang + d) * 285, 5.5, "#fb7185");
         }
       }
     }
 
     // Core Attack Patterns
     boss.patternTimer -= dt;
-    boss.spiralAngle += dt * (boss.phase === 2 ? 2.4 : 1.5);
+    boss.spiralAngle += dt * (boss.phase === 2 ? 2.8 : 1.75);
 
     if (boss.patternTimer <= 0) {
       boss.patternIndex = (boss.patternIndex + 1) % 3;
 
       if (boss.patternIndex === 0) {
-        // Radial Nova Ring with wide dodge gaps
-        const count = boss.phase === 2 ? 14 : 10;
+        // Radial Nova Ring with crisp dodge gaps
+        const count = boss.phase === 2 ? 16 : 12;
         for (let k = 0; k < count; k++) {
           const ang = boss.spiralAngle + (k / count) * Math.PI * 2;
-          this.spawnEnemyBullet(boss.x, boss.y + 16, Math.cos(ang) * 215, Math.sin(ang) * 215, 6, "#f43f5e");
+          this.spawnEnemyBullet(boss.x, boss.y + 16, Math.cos(ang) * 240, Math.sin(ang) * 240, 6, "#f43f5e");
         }
-        boss.patternTimer = boss.phase === 2 ? 0.95 : 1.35;
+        boss.patternTimer = boss.phase === 2 ? 0.78 : 1.12;
       } else if (boss.patternIndex === 1) {
         // Aimed Fan Volley
         const base = Math.atan2(this.player.y - boss.y, this.player.x - boss.x);
-        const spreads = boss.phase === 2 ? [-0.42, -0.21, 0, 0.21, 0.42] : [-0.3, 0, 0.3];
+        const spreads = boss.phase === 2 ? [-0.45, -0.22, 0, 0.22, 0.45] : [-0.32, -0.16, 0, 0.16, 0.32];
         for (const s of spreads) {
           this.spawnEnemyBullet(
             boss.x,
             boss.y + 24,
-            Math.cos(base + s) * 295,
-            Math.sin(base + s) * 295,
+            Math.cos(base + s) * 320,
+            Math.sin(base + s) * 320,
             6,
             "#fbbf24"
           );
         }
-        boss.patternTimer = boss.phase === 2 ? 0.85 : 1.25;
+        boss.patternTimer = boss.phase === 2 ? 0.72 : 1.05;
       } else {
         // Telegraphed Dual Lance Charge
-        boss.laserCharge = 0.78;
+        boss.laserCharge = 0.68;
         boss.laserAngle = Math.atan2(this.player.y - boss.y, this.player.x - boss.x);
-        boss.patternTimer = boss.phase === 2 ? 1.55 : 1.95;
+        boss.patternTimer = boss.phase === 2 ? 1.28 : 1.62;
       }
     }
 
@@ -1670,19 +1741,21 @@ export class StarfallOverdriveEngine {
     const p = this.player;
     if (p.invulnTimer > 0) return;
 
+    p.hurtTimer = 0.48;
+
     if (p.shieldActive) {
       p.shieldActive = false;
-      p.invulnTimer = 1.25;
+      p.invulnTimer = 1.15;
       playHullDamageSound(true);
       this.triggerShake(8, 0.22);
       this.spawnShockwave(p.x, p.y, 95, "#38bdf8", 3, 0.3);
-      this.spawnFloatingText(p.x, p.y - 28, "SHIELD ABSORBED", "#38bdf8", 12);
+      this.spawnFloatingText(p.x, p.y - 32, "SHIELD ABSORBED", "#38bdf8", 12);
       this.pushHud(true);
       return;
     }
 
     p.hull -= 1;
-    p.invulnTimer = 1.5;
+    p.invulnTimer = 1.4;
     this.combo = 0;
     this.comboTimer = 0;
     this.damageFlash = 0.75;
@@ -2078,21 +2151,29 @@ export class StarfallOverdriveEngine {
       ctx.restore();
     }
 
-    // 4. Power-Ups
+    // 4. Faceted Power-Up Capsules with Custom Vector Icons
     for (const pu of this.powerUps) {
-      this.drawPowerUp(ctx, pu);
+      drawPowerUpCapsule(ctx, pu, this.clock);
     }
 
-    // 5. Player Bullets
+    // 5. Player Bullets (Layered halo + white core, zero shadowBlur stall)
     for (const b of this.playerBullets) {
       ctx.save();
-      ctx.fillStyle = b.color;
-      ctx.shadowColor = b.color;
-      ctx.shadowBlur = 10;
       if (b.homing) {
         const ang = Math.atan2(b.vy, b.vx);
         ctx.translate(b.x, b.y);
         ctx.rotate(ang + Math.PI / 2);
+        ctx.globalAlpha = 0.3;
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -11);
+        ctx.lineTo(7, 8);
+        ctx.lineTo(0, 4.5);
+        ctx.lineTo(-7, 8);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.globalAlpha = 1;
         ctx.beginPath();
         ctx.moveTo(0, -8);
         ctx.lineTo(4.5, 6);
@@ -2101,8 +2182,15 @@ export class StarfallOverdriveEngine {
         ctx.closePath();
         ctx.fill();
       } else {
+        ctx.globalAlpha = 0.28;
+        ctx.fillStyle = b.color;
         ctx.beginPath();
-        ctx.roundRect(b.x - 2.2, b.y - 9, 4.4, 18, 2.2);
+        ctx.roundRect(b.x - 4.4, b.y - 11, 8.8, 22, 4);
+        ctx.fill();
+
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.roundRect(b.x - 2.3, b.y - 9, 4.6, 18, 2.3);
         ctx.fill();
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(b.x - 1, b.y - 7, 2, 10);
@@ -2110,67 +2198,105 @@ export class StarfallOverdriveEngine {
       ctx.restore();
     }
 
-    // 6. Enemies & Sniper Telegraphs
+    // 6. Upgraded Multi-Layered Enemy Characters & Sniper Telegraphs
     for (const e of this.enemies) {
-      this.drawEnemy(ctx, e);
+      drawEnemyCharacter(ctx, e, this.clock);
     }
 
-    // 7. Boss
+    // 7. Distinct Multi-Part Boss Character
     if (this.boss) {
-      this.drawBoss(ctx, this.boss);
+      drawBossCharacter(ctx, this.boss, this.clock);
     }
 
-    // 8. Enemy Bullets (Crisp high-contrast core + rose halo)
+    // 8. Enemy Bullets (Crisp high-contrast core + layered rose halo)
     for (const b of this.enemyBullets) {
       ctx.save();
+      ctx.globalAlpha = 0.28;
       ctx.fillStyle = b.color;
-      ctx.shadowColor = b.color;
-      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = 1;
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = "#fff1f2";
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.radius * 0.45, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, b.radius * 0.48, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    // 9. Phase Dash Afterimages
+    // 9. ARIA Phase Dash Afterimages
     for (const ai of this.afterimages) {
       const alpha = (ai.life / ai.maxLife) * 0.42;
       ctx.save();
       ctx.globalAlpha = alpha;
-      this.drawStarfighter(ctx, ai.x, ai.y, ai.tilt, true);
+      drawAriaMascot(ctx, {
+        x: ai.x,
+        y: ai.y,
+        vx: this.player.vx,
+        vy: this.player.vy,
+        tilt: ai.tilt,
+        clock: this.clock,
+        weaponMode: this.player.weaponMode,
+        muzzleFlash: 0,
+        dashTimer: 0.2,
+        hurtTimer: 0,
+        shieldActive: false,
+        isTitle: false,
+        isGhost: true,
+      });
       ctx.restore();
     }
 
-    // 10. ARIA Starfighter (if alive or on title)
+    // 10. Playable ARIA Cadet Mascot (if alive or hovering on title)
     if (this.state !== "GAME_OVER") {
       const blinking =
         this.player.invulnTimer > 0 &&
         this.player.dashTimer <= 0 &&
         Math.floor(this.clock * 18) % 2 === 0;
       ctx.save();
-      if (blinking) ctx.globalAlpha = 0.42;
-      this.drawStarfighter(ctx, this.player.x, this.player.y, this.player.tilt, false);
+      if (blinking) ctx.globalAlpha = 0.45;
+      drawAriaMascot(ctx, {
+        x: this.player.x,
+        y: this.player.y,
+        vx: this.player.vx,
+        vy: this.player.vy,
+        tilt: this.player.tilt,
+        clock: this.clock,
+        weaponMode: this.player.weaponMode,
+        muzzleFlash: this.player.muzzleFlash,
+        dashTimer: this.player.dashTimer,
+        hurtTimer: this.player.hurtTimer,
+        shieldActive: this.player.shieldActive,
+        isTitle: this.state === "TITLE",
+        isGhost: false,
+      });
       ctx.restore();
 
-      // Subtle Ship Cooldown & Shield Ring
+      // Hexagonal Aegis Shield Barrier & Phase Dash Readiness Ring
       if (this.state === "PLAYING") {
         if (this.player.shieldActive) {
+          const shieldR = 33 + Math.sin(this.clock * 5) * 1.4;
           ctx.save();
-          ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
-          ctx.lineWidth = 1.6;
+          ctx.translate(this.player.x, this.player.y);
+          ctx.rotate(this.clock * 0.45);
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.58)";
+          ctx.fillStyle = "rgba(56, 189, 248, 0.06)";
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.arc(
-            this.player.x,
-            this.player.y,
-            25 + Math.sin(this.clock * 5) * 1.2,
-            0,
-            Math.PI * 2
-          );
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const sx = Math.cos(a) * shieldR;
+            const sy = Math.sin(a) * shieldR;
+            if (k === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.closePath();
+          ctx.fill();
           ctx.stroke();
           ctx.restore();
         }
@@ -2184,7 +2310,7 @@ export class StarfallOverdriveEngine {
           ctx.arc(
             this.player.x,
             this.player.y,
-            30,
+            38,
             -Math.PI / 2,
             -Math.PI / 2 + ratio * Math.PI * 2
           );
@@ -2194,16 +2320,16 @@ export class StarfallOverdriveEngine {
       }
     }
 
-    // 11. Particles
+    // 11. Particles (Fast crisp glows without shadowBlur)
     for (const pt of this.particles) {
       const alpha = clamp(pt.life / pt.maxLife, 0, 1);
       ctx.save();
-      ctx.globalAlpha = alpha;
       ctx.fillStyle = pt.color;
       if (pt.glow) {
-        ctx.shadowColor = pt.color;
-        ctx.shadowBlur = 8;
+        ctx.globalAlpha = alpha * 0.3;
+        ctx.fillRect(pt.x - pt.size, pt.y - pt.size, pt.size * 2, pt.size * 2);
       }
+      ctx.globalAlpha = alpha;
       ctx.fillRect(pt.x - pt.size * 0.5, pt.y - pt.size * 0.5, pt.size, pt.size);
       ctx.restore();
     }
@@ -2223,7 +2349,7 @@ export class StarfallOverdriveEngine {
     // 13. Subtle Pointer Aiming Crosshair (in pointer mode during play)
     if (this.state === "PLAYING" && this.pointerMode === "pointer" && this.pointerActive) {
       ctx.save();
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.32)";
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.34)";
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(this.pointerX, this.pointerY, 9, 0, Math.PI * 2);
@@ -2233,337 +2359,19 @@ export class StarfallOverdriveEngine {
 
     // 14. Hull Damage Edge Vignette Flash
     if (this.damageFlash > 0) {
-      const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.28, w / 2, h / 2, Math.max(w, h) * 0.72);
+      const grad = ctx.createRadialGradient(
+        w / 2,
+        h / 2,
+        Math.min(w, h) * 0.28,
+        w / 2,
+        h / 2,
+        Math.max(w, h) * 0.72
+      );
       grad.addColorStop(0, "rgba(244, 63, 94, 0)");
       grad.addColorStop(1, `rgba(244, 63, 94, ${this.damageFlash * 0.36})`);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
     }
-
-    ctx.restore();
-  }
-
-  private drawStarfighter(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    tilt: number,
-    isGhost: boolean
-  ): void {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(tilt * 0.42);
-    const wingSquash = 1 - Math.abs(tilt) * 0.25;
-    ctx.scale(wingSquash, 1);
-
-    // Muzzle flash
-    if (!isGhost && this.player.muzzleFlash > 0) {
-      ctx.fillStyle = "rgba(254, 240, 138, 0.85)";
-      ctx.beginPath();
-      ctx.arc(-10, -18, 5, 0, Math.PI * 2);
-      ctx.arc(10, -18, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Outer swept wings (Obsidian + Starlight Gold trim)
-    ctx.fillStyle = isGhost ? "#8b5cf6" : "#0f172a";
-    ctx.strokeStyle = isGhost ? "#c4b5fd" : "#fbbf24";
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(0, -21);
-    ctx.lineTo(7, -5);
-    ctx.lineTo(22, 11);
-    ctx.lineTo(16, 17);
-    ctx.lineTo(6, 12);
-    ctx.lineTo(0, 18);
-    ctx.lineTo(-6, 12);
-    ctx.lineTo(-16, 17);
-    ctx.lineTo(-22, 11);
-    ctx.lineTo(-7, -5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    if (!isGhost) {
-      // Gold accent wing stripes
-      ctx.fillStyle = "#f59e0b";
-      ctx.beginPath();
-      ctx.moveTo(-17, 10);
-      ctx.lineTo(-9, 3);
-      ctx.lineTo(-8, 10);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(17, 10);
-      ctx.lineTo(9, 3);
-      ctx.lineTo(8, 10);
-      ctx.closePath();
-      ctx.fill();
-
-      // Luminous Nebula-Violet Cockpit Canopy
-      ctx.fillStyle = "#c4b5fd";
-      ctx.shadowColor = "#8b5cf6";
-      ctx.shadowBlur = 10;
-      ctx.beginPath();
-      ctx.ellipse(0, -3, 3.8, 7.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Tiny specular highlight
-      ctx.fillStyle = "#ffffff";
-      ctx.shadowBlur = 0;
-      ctx.fillRect(-1.2, -7.5, 1.8, 3.8);
-    }
-
-    ctx.restore();
-  }
-
-  private drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy): void {
-    // Sniper telegraphed sightline (high readability before lance fires)
-    if (e.kind === "sniper" && e.aimTimer > 0) {
-      ctx.save();
-      const pulse = 0.35 + Math.abs(Math.sin(this.clock * 28)) * 0.5;
-      ctx.strokeStyle = e.aimTimer < 0.3 ? `rgba(244, 63, 94, ${pulse})` : "rgba(251, 191, 36, 0.45)";
-      ctx.lineWidth = e.aimTimer < 0.3 ? 2.2 : 1.2;
-      ctx.setLineDash([8, 6]);
-      ctx.beginPath();
-      ctx.moveTo(e.x, e.y);
-      ctx.lineTo(e.x + Math.cos(e.aimAngle) * 1200, e.y + Math.sin(e.aimAngle) * 1200);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.translate(e.x, e.y);
-    const flash = e.hitFlash > 0;
-
-    if (e.kind === "dart") {
-      ctx.fillStyle = flash ? "#ffffff" : "#1e1b4b";
-      ctx.strokeStyle = flash ? "#ffffff" : "#f43f5e";
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(0, 17);
-      ctx.lineTo(14, -10);
-      ctx.lineTo(4, -6);
-      ctx.lineTo(0, -14);
-      ctx.lineTo(-4, -6);
-      ctx.lineTo(-14, -10);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = "#fb7185";
-      ctx.beginPath();
-      ctx.arc(0, 2, 3, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (e.kind === "hex") {
-      ctx.rotate(e.angle);
-      ctx.fillStyle = flash ? "#ffffff" : "#172554";
-      ctx.strokeStyle = flash ? "#ffffff" : "#fb7185";
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        const rx = Math.cos(a) * e.radius;
-        const ry = Math.sin(a) * e.radius;
-        if (k === 0) ctx.moveTo(rx, ry);
-        else ctx.lineTo(rx, ry);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = "#f43f5e";
-      ctx.beginPath();
-      ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (e.kind === "sniper") {
-      ctx.fillStyle = flash ? "#ffffff" : "#1e1b4b";
-      ctx.strokeStyle = flash ? "#ffffff" : "#f59e0b";
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(0, 20);
-      ctx.lineTo(13, 0);
-      ctx.lineTo(8, -16);
-      ctx.lineTo(-8, -16);
-      ctx.lineTo(-13, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = e.aimTimer > 0 ? "#f43f5e" : "#fbbf24";
-      ctx.beginPath();
-      ctx.arc(0, 5, 4, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (e.kind === "asteroid" || e.kind === "shard") {
-      ctx.rotate(e.angle);
-      ctx.fillStyle = flash ? "#ffffff" : "#1e293b";
-      ctx.strokeStyle = flash ? "#ffffff" : "#94a3b8";
-      ctx.lineWidth = 1.8;
-      const pts = e.kind === "asteroid" ? 7 : 5;
-      ctx.beginPath();
-      for (let k = 0; k < pts; k++) {
-        const a = (k / pts) * Math.PI * 2;
-        const wobble = k % 2 === 0 ? 1 : 0.78;
-        const rx = Math.cos(a) * e.radius * wobble;
-        const ry = Math.sin(a) * e.radius * wobble;
-        if (k === 0) ctx.moveTo(rx, ry);
-        else ctx.lineTo(rx, ry);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else if (e.kind === "cruiser") {
-      ctx.fillStyle = flash ? "#ffffff" : "#1e1b4b";
-      ctx.strokeStyle = flash ? "#ffffff" : "#c4b5fd";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(0, 24);
-      ctx.lineTo(26, 4);
-      ctx.lineTo(20, -18);
-      ctx.lineTo(-20, -18);
-      ctx.lineTo(-26, 4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Core + mini HP bar for heavy carrier
-      ctx.fillStyle = "#8b5cf6";
-      ctx.beginPath();
-      ctx.arc(0, 2, 7, 0, Math.PI * 2);
-      ctx.fill();
-
-      const ratio = clamp(e.hp / e.maxHp, 0, 1);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-      ctx.fillRect(-18, -28, 36, 4);
-      ctx.fillStyle = "#c4b5fd";
-      ctx.fillRect(-18, -28, 36 * ratio, 4);
-    }
-
-    ctx.restore();
-  }
-
-  private drawBoss(ctx: CanvasRenderingContext2D, boss: Boss): void {
-    // Boss telegraphed lance preview
-    if (boss.laserCharge > 0) {
-      ctx.save();
-      const alpha = boss.laserCharge < 0.3 ? 0.85 : 0.4;
-      ctx.strokeStyle = `rgba(244, 63, 94, ${alpha})`;
-      ctx.lineWidth = boss.laserCharge < 0.3 ? 3 : 1.5;
-      ctx.setLineDash([10, 6]);
-      ctx.beginPath();
-      ctx.moveTo(boss.x, boss.y + 22);
-      ctx.lineTo(
-        boss.x + Math.cos(boss.laserAngle) * 1400,
-        boss.y + 22 + Math.sin(boss.laserAngle) * 1400
-      );
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.translate(boss.x, boss.y);
-
-    const isPhase2 = boss.phase === 2;
-    const accent = isPhase2 ? "#f43f5e" : "#8b5cf6";
-    const flash = boss.hitFlash > 0;
-
-    // Wing strut bridges
-    ctx.strokeStyle = "rgba(196, 181, 253, 0.45)";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(-66, 12);
-    ctx.lineTo(66, 12);
-    ctx.stroke();
-
-    // Main Dreadnought / Sovereign Hull
-    ctx.fillStyle = flash ? "#ffffff" : "#0b1024";
-    ctx.strokeStyle = flash ? "#ffffff" : accent;
-    ctx.lineWidth = 2.5;
-    ctx.shadowColor = accent;
-    ctx.shadowBlur = 16;
-    ctx.beginPath();
-    ctx.moveTo(0, 44);
-    ctx.lineTo(38, 18);
-    ctx.lineTo(48, -14);
-    ctx.lineTo(24, -36);
-    ctx.lineTo(-24, -36);
-    ctx.lineTo(-48, -14);
-    ctx.lineTo(-38, 18);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    // Pulsing Energy Core
-    const pulse = 13 + Math.sin(this.clock * (isPhase2 ? 12 : 6)) * 2.5;
-    ctx.fillStyle = isPhase2 ? "#f43f5e" : "#fbbf24";
-    ctx.shadowColor = isPhase2 ? "#f43f5e" : "#fbbf24";
-    ctx.shadowBlur = 18;
-    ctx.beginPath();
-    ctx.arc(0, 4, pulse, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.arc(0, 4, pulse * 0.42, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-
-    // Wing Turrets
-    for (const t of boss.turrets) {
-      if (!t.alive) continue;
-      ctx.save();
-      ctx.translate(t.offsetX, t.offsetY);
-      ctx.fillStyle = t.hitFlash > 0 ? "#ffffff" : "#1e1b4b";
-      ctx.strokeStyle = t.hitFlash > 0 ? "#ffffff" : "#fbbf24";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 15, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = "#f43f5e";
-      ctx.beginPath();
-      ctx.arc(0, 5, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.restore();
-  }
-
-  private drawPowerUp(ctx: CanvasRenderingContext2D, pu: PowerUp): void {
-    const meta = POWERUP_META[pu.kind];
-    const bob = Math.sin(pu.age * 6) * 2.5;
-
-    ctx.save();
-    ctx.translate(pu.x, pu.y + bob);
-
-    // Outer hexagonal capsule
-    ctx.fillStyle = meta.bg;
-    ctx.strokeStyle = meta.color;
-    ctx.lineWidth = 2;
-    ctx.shadowColor = meta.color;
-    ctx.shadowBlur = 12;
-    ctx.beginPath();
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2 - Math.PI / 6;
-      const rx = Math.cos(a) * pu.radius;
-      const ry = Math.sin(a) * pu.radius;
-      if (k === 0) ctx.moveTo(rx, ry);
-      else ctx.lineTo(rx, ry);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Crisp symbol
-    ctx.shadowBlur = 0;
-    ctx.font = '700 13px "JetBrains Mono", ui-monospace, monospace';
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(meta.short, 0, 1);
 
     ctx.restore();
   }

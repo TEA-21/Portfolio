@@ -14,7 +14,6 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef, forwardRef } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
-import { Compass, Orbit } from "lucide-react";
 import { ALL_PROJECTS } from "@/lib/projects";
 import { playHoverSound, playSelectSound, playTransitionSound } from "@/lib/audio";
 import { usePortfolioStore } from "@/lib/store";
@@ -177,41 +176,35 @@ export const ProjectWebGraph = forwardRef<HTMLElement>(function ProjectWebGraph(
       {/* ── Soft Top Atmospheric Scrim for Legible Header Chrome ── */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-36 z-[15] bg-gradient-to-b from-[#030712]/85 via-[#030712]/35 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-32 z-[15] bg-gradient-to-b from-[#030712]/80 via-[#030712]/30 to-transparent"
       />
 
-      {/* ── Editorial Top Observatory Bar: Title & Precision Guided/Pilot Mode Toggle ── */}
-      <div className="relative z-20 pointer-events-none w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-14 pt-7 sm:pt-9 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] uppercase tracking-[0.24em] text-nebula-lavender drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
-            <span>03 · Orbital Observatory</span>
-            <span aria-hidden="true" className="text-slate-600 hidden sm:inline">
-              ·
-            </span>
-            <span className="text-slate-400 tracking-[0.18em] hidden sm:inline">
-              5 Domains · 12 Repos
-            </span>
-          </div>
-          <h2 className="font-mono text-[clamp(1.35rem,2.5vw,2.25rem)] font-bold tracking-tight text-white leading-[1.1] drop-shadow-[0_3px_14px_rgba(0,0,0,0.95)]">
+      {/* ── Editorial Top Observatory Bar: Clean Title & Flat Architectural Mode Tabs ── */}
+      <div className="relative z-20 pointer-events-none w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-14 pt-6 sm:pt-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="flex flex-col gap-0.5">
+          <h2 className="font-sans text-[clamp(1.35rem,2.4vw,2.1rem)] font-semibold tracking-tight text-white leading-tight drop-shadow-[0_2px_14px_rgba(0,0,0,0.95)]">
             Featured Systems
           </h2>
+          <p className="font-mono text-[11px] tracking-wide text-slate-400 drop-shadow-[0_1px_8px_rgba(0,0,0,0.95)]">
+            Five technical domains · Twelve repositories
+          </p>
         </div>
 
-        {/* Precision Fixed-Geometry Guided / Pilot Segmented Toggle */}
+        {/* Flat Architectural Underline Tab Rail (Zero outer pill, zero backdrop-blur) */}
         {!isSolarTourActive && !isSpeedRunActive && (
-          <div className="pointer-events-auto flex flex-col items-start sm:items-end gap-2 shrink-0">
+          <div className="pointer-events-auto flex flex-col items-start sm:items-end gap-1.5 shrink-0">
             <div
               role="group"
               aria-label="Observatory flight mode"
-              className="relative inline-grid grid-cols-2 items-center p-1 rounded-xl border border-white/[0.12] bg-[#050814]/82 backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.55)]"
+              className="relative inline-grid grid-cols-2 items-center border-b border-white/15"
             >
-              {/* Sliding Active Rail Thumb (Zero layout jump between modes) */}
+              {/* Crisp 2px Sliding Bottom Indicator */}
               <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg border transition-all duration-200 ease-out ${
+                className={`pointer-events-none absolute bottom-[-1px] left-0 w-1/2 h-[2px] transition-all duration-200 ease-out ${
                   isControlsEngaged
-                    ? "translate-x-full bg-nebula-violet/25 border-nebula-violet/60 shadow-[0_0_18px_rgba(139,92,246,0.28)]"
-                    : "translate-x-0 bg-white/[0.10] border-white/[0.16]"
+                    ? "translate-x-full bg-starlight-gold shadow-[0_0_10px_rgba(251,191,36,0.45)]"
+                    : "translate-x-0 bg-white"
                 }`}
               />
 
@@ -222,14 +215,13 @@ export const ProjectWebGraph = forwardRef<HTMLElement>(function ProjectWebGraph(
                 onMouseEnter={() => {
                   if (isControlsEngaged) playHoverSound();
                 }}
-                className={`relative z-10 inline-flex items-center justify-center gap-2 min-w-[96px] sm:min-w-[104px] h-9 px-3 rounded-lg font-mono text-xs font-medium tracking-wide transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60 ${
+                className={`relative z-10 inline-flex items-center justify-center min-w-[84px] min-h-[40px] px-4 font-mono text-xs font-medium tracking-wide transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60 ${
                   !isControlsEngaged
                     ? "text-white"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Guided</span>
+                Guided
               </button>
 
               <button
@@ -239,45 +231,31 @@ export const ProjectWebGraph = forwardRef<HTMLElement>(function ProjectWebGraph(
                 onMouseEnter={() => {
                   if (!isControlsEngaged) playHoverSound();
                 }}
-                className={`relative z-10 inline-flex items-center justify-center gap-2 min-w-[96px] sm:min-w-[104px] h-9 px-3 rounded-lg font-mono text-xs font-medium tracking-wide transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-starlight-gold/75 ${
+                className={`relative z-10 inline-flex items-center justify-center min-w-[84px] min-h-[40px] px-4 font-mono text-xs font-medium tracking-wide transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-starlight-gold/75 ${
                   isControlsEngaged
-                    ? "text-white"
-                    : "text-slate-400 hover:text-nebula-lavender"
+                    ? "text-starlight-gold"
+                    : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                <Orbit
-                  className={`w-3.5 h-3.5 shrink-0 transition-colors duration-200 ${
-                    isControlsEngaged ? "text-starlight-gold" : ""
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>Pilot</span>
+                Pilot
               </button>
             </div>
 
-            {/* Quiet Contextual Control Readout Directly Anchored to Mode Switch */}
-            <div className="pointer-events-none flex items-center gap-1.5 font-mono text-[10.5px] tracking-wide text-slate-400 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
-              {isControlsEngaged ? (
-                <>
-                  <span className="text-slate-300">Drag to orbit</span>
-                  <span aria-hidden="true" className="text-slate-600">
-                    ·
-                  </span>
-                  <span className="text-slate-300">Click moon to inspect</span>
-                  <span aria-hidden="true" className="text-slate-600 hidden sm:inline">
-                    ·
-                  </span>
-                  <span className="hidden sm:inline-flex items-center gap-1 text-slate-400">
-                    <kbd className="px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.14] text-[9.5px] leading-none text-slate-200">
-                      Esc
-                    </kbd>
-                    <span>exit</span>
-                  </span>
-                </>
-              ) : (
-                <span>Switch to Pilot to orbit &amp; inspect</span>
-              )}
-            </div>
+            {isControlsEngaged && (
+              <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-wide text-slate-300/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)] whitespace-nowrap">
+                <span>Drag to orbit · Click a moon</span>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDetachControls}
+                  className="text-slate-400 hover:text-white underline underline-offset-4 decoration-white/25 hover:decoration-white/70 transition-colors cursor-pointer"
+                >
+                  Esc
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

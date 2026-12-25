@@ -27,6 +27,7 @@ import { playHoverSound, playSelectSound, playTransitionSound } from "@/lib/audi
 import { usePortfolioStore, usePortfolioStoreApi } from "@/lib/store";
 import { flightTelemetry, getSolarApproachProgress } from "@/lib/flightTelemetry";
 import { createMoonBiomeAtlas } from "./solar/celestialTextures";
+import { computeLabelVisibility, type LabelCandidate, type ScreenOccluder } from "./solar/labelLayout";
 import {
   SOLAR_CORE_VERTEX,
   SOLAR_CORE_FRAGMENT,
@@ -242,14 +243,14 @@ function createOrbitWakeGeometry(
   return geom;
 }
 
-// Builds curved magnetic plasma prominence arches rising from active solar latitudes
+// Builds curved magnetic plasma prominence arches rising gently from active solar latitudes
 function createSolarProminenceGeometries(sunRadius: number): Array<{ geom: THREE.TubeGeometry; phase: number }> {
   const specs = [
-    { lat: 0.32, lon: 0.45, span: 0.58, height: 0.48, tilt: 0.22, thickness: 0.052, phase: 0.0 },
-    { lat: -0.26, lon: 2.15, span: 0.50, height: 0.40, tilt: -0.28, thickness: 0.044, phase: 0.22 },
-    { lat: 0.42, lon: 3.70, span: 0.64, height: 0.54, tilt: 0.16, thickness: 0.056, phase: 0.48 },
-    { lat: -0.36, lon: 5.05, span: 0.46, height: 0.36, tilt: 0.34, thickness: 0.040, phase: 0.73 },
-    { lat: 0.12, lon: 1.32, span: 0.44, height: 0.34, tilt: -0.18, thickness: 0.038, phase: 0.91 },
+    { lat: 0.32, lon: 0.45, span: 0.50, height: 0.22, tilt: 0.20, thickness: 0.021, phase: 0.0 },
+    { lat: -0.26, lon: 2.15, span: 0.44, height: 0.18, tilt: -0.24, thickness: 0.018, phase: 0.22 },
+    { lat: 0.42, lon: 3.70, span: 0.54, height: 0.24, tilt: 0.16, thickness: 0.022, phase: 0.48 },
+    { lat: -0.36, lon: 5.05, span: 0.40, height: 0.16, tilt: 0.28, thickness: 0.016, phase: 0.73 },
+    { lat: 0.12, lon: 1.32, span: 0.38, height: 0.14, tilt: -0.16, thickness: 0.015, phase: 0.91 },
   ];
 
   const toSphere = (lat: number, lon: number, r: number) =>
@@ -382,8 +383,8 @@ const SolarScene = React.memo(function SolarScene({
   // Shared GPU geometries, procedural 4-biome moon atlas & ecliptic dust (created once, disposed cleanly)
   const sharedResources = useMemo(() => {
     const sunCoreGeo = new THREE.SphereGeometry(1.64, 48, 48);
-    const sunCoronaGeo = new THREE.SphereGeometry(2.42, 40, 40);
-    const sunHaloGeo = new THREE.PlaneGeometry(11.6, 11.6);
+    const sunCoronaGeo = new THREE.SphereGeometry(2.58, 40, 40);
+    const sunHaloGeo = new THREE.PlaneGeometry(12.6, 12.6);
     const sunFlares = createSolarProminenceGeometries(1.64);
     const unitPlanetGeo = new THREE.SphereGeometry(1.0, 44, 44);
     const unitCloudGeo = new THREE.SphereGeometry(1.0, 36, 36);
@@ -621,6 +622,59 @@ const SolarScene = React.memo(function SolarScene({
     return byHub;
   }, []);
 
+  // Pre-allocated screen-space label candidates, planet disc occluders, and damped layout state (zero per-frame allocations)
+  const labelLayoutPool = useMemo(() => {
+    const candidates: LabelCandidate[] = [];
+    const candidateByKey: Record<string, LabelCandidate> = {};
+    const smoothByKey: Record<string, { alpha: number; offsetY: number }> = {};
+    const planetOccluders: ScreenOccluder[] = TOPIC_SYSTEMS.map(() => ({
+      sx: 0,
+      sy: 0,
+      radiusPx: 32,
+      ndcZ: 0,
+    }));
+
+    TOPIC_SYSTEMS.forEach((hub) => {
+      const key = `hub:${hub.id}`;
+      const item: LabelCandidate = {
+        key,
+        sx: 0,
+        sy: 0,
+        ndcZ: 0,
+        halfW: Math.max(44, hub.name.length * 4.9 + 12),
+        halfH: 13,
+        priority: 2,
+        edgeAlpha: 0,
+        targetAlpha: 0,
+        offsetY: 0,
+      };
+      candidates.push(item);
+      candidateByKey[key] = item;
+      smoothByKey[key] = { alpha: 1, offsetY: 0 };
+    });
+
+    PROJECT_MOONS.forEach((moon) => {
+      const key = `moon:${moon.id}`;
+      const item: LabelCandidate = {
+        key,
+        sx: 0,
+        sy: 0,
+        ndcZ: 0,
+        halfW: Math.max(44, moon.name.length * 3.8 + 14),
+        halfH: 14,
+        priority: 1,
+        edgeAlpha: 0,
+        targetAlpha: 0,
+        offsetY: 0,
+      };
+      candidates.push(item);
+      candidateByKey[key] = item;
+      smoothByKey[key] = { alpha: 1, offsetY: 0 };
+    });
+
+    return { candidates, candidateByKey, smoothByKey, planetOccluders };
+  }, []);
+
   // Set initial orbital positions once on mount so planets appear in exact orbit immediately
   // without JSX position props overwriting live orbiting coordinates during hover re-renders.
   useEffect(() => {
@@ -691,33 +745,39 @@ const SolarScene = React.memo(function SolarScene({
     const halfH = size.height * 0.5;
     const labels = labelRefs.current;
 
-    const projectLabel = (key: string, wx: number, wy: number, wz: number) => {
-      const el = labels[key];
-      if (!el) return;
+    const { candidates, candidateByKey, smoothByKey, planetOccluders } = labelLayoutPool;
+
+    const updateCandidateProjection = (
+      key: string,
+      wx: number,
+      wy: number,
+      wz: number,
+      basePriority: number,
+      isHovered: boolean
+    ) => {
+      const c = candidateByKey[key];
+      if (!c) return;
       _projVec.set(wx, wy, wz).project(camera);
       if (_projVec.z > 1.0 || _projVec.z < -1.0) {
-        if (el.style.visibility !== "hidden") el.style.visibility = "hidden";
+        c.edgeAlpha = 0;
+        c.priority = basePriority;
         return;
       }
       const sx = (_projVec.x + 1.0) * halfW;
       const sy = (1.0 - _projVec.y) * halfH;
 
       // Smoothly fade projected labels before they collide with top header or bottom footer chrome
-      const topFade = Math.min(Math.max((sy - 82) / 38, 0), 1);
-      const bottomFade = Math.min(Math.max((size.height - 68 - sy) / 36, 0), 1);
+      const topFade = Math.min(Math.max((sy - 88) / 38, 0), 1);
+      const bottomFade = Math.min(Math.max((size.height - 64 - sy) / 36, 0), 1);
       const sideFade = Math.min(
-        Math.min(Math.max((sx - 20) / 36, 0), 1),
-        Math.min(Math.max((size.width - 20 - sx) / 36, 0), 1)
+        Math.min(Math.max((sx - 24) / 36, 0), 1),
+        Math.min(Math.max((size.width - 24 - sx) / 36, 0), 1)
       );
-      const edgeAlpha = topFade * bottomFade * sideFade;
-
-      if (edgeAlpha <= 0.02) {
-        if (el.style.visibility !== "hidden") el.style.visibility = "hidden";
-        return;
-      }
-      if (el.style.visibility !== "visible") el.style.visibility = "visible";
-      el.style.opacity = edgeAlpha >= 0.99 ? "1" : edgeAlpha.toFixed(2);
-      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      c.sx = sx;
+      c.sy = sy;
+      c.ndcZ = _projVec.z;
+      c.priority = isHovered ? 3 : basePriority;
+      c.edgeAlpha = topFade * bottomFade * sideFade;
     };
 
     // 1. Update Central Supernova Sun (Core, Prominence Flares, Corona, Billboard Halo & Ecliptic Dust)
@@ -746,7 +806,12 @@ const SolarScene = React.memo(function SolarScene({
     if (solarHaloRef.current) {
       solarHaloRef.current.quaternion.copy(camera.quaternion);
     }
-    projectLabel("sun", 0, 2.95, 0);
+
+    // Project Sun center once for solar disc occlusion checks
+    _projVec.set(0, 0, 0).project(camera);
+    const sunSx = (_projVec.x + 1.0) * halfW;
+    const sunSy = (1.0 - _projVec.y) * halfH;
+    const sunNdcZ = _projVec.z;
 
     // 2. Update Topic Planets, Clouds, Atmospheres, Rings, Tapered Wakes, Moons & Labels
     for (let i = 0; i < TOPIC_SYSTEMS.length; i++) {
@@ -794,7 +859,14 @@ const SolarScene = React.memo(function SolarScene({
       topicOrbit.uniforms.u_baseOpacity.value += (targetBaseOp - topicOrbit.uniforms.u_baseOpacity.value) * damp;
       topicOrbit.uniforms.u_wakeBoost.value += (targetWake - topicOrbit.uniforms.u_wakeBoost.value) * damp;
 
-      projectLabel(`hub:${hub.id}`, px, hub.radius + 0.58, pz);
+      // Record planet body screen disc for moon label occlusion
+      _projVec.set(px, 0, pz).project(camera);
+      planetOccluders[i].sx = (_projVec.x + 1.0) * halfW;
+      planetOccluders[i].sy = (1.0 - _projVec.y) * halfH;
+      planetOccluders[i].ndcZ = _projVec.z;
+      planetOccluders[i].radiusPx = hub.radius * 46;
+
+      updateCandidateProjection(`hub:${hub.id}`, px, hub.radius + 0.72, pz, 2, isHubHovered);
 
       const moons = MOONS_BY_HUB[hub.id];
       const moonOrbits = moonOrbitLinesByHub[hub.id];
@@ -833,8 +905,29 @@ const SolarScene = React.memo(function SolarScene({
         mOrbit.uniforms.u_baseOpacity.value += (targetMBaseOp - mOrbit.uniforms.u_baseOpacity.value) * damp;
         mOrbit.uniforms.u_wakeBoost.value += (targetMWake - mOrbit.uniforms.u_wakeBoost.value) * damp;
 
-        projectLabel(`moon:${moon.id}`, mx, ly + moon.radius + 0.28, mz);
+        updateCandidateProjection(`moon:${moon.id}`, mx, ly + moon.radius + 0.34, mz, 1, isMoonHovered);
       }
+    }
+
+    // 3. Resolve label occlusion & overlapping collisions, then apply damped DOM transforms
+    computeLabelVisibility(candidates, sunSx, sunSy, 72, sunNdcZ, planetOccluders);
+
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      const el = labels[c.key];
+      if (!el) continue;
+
+      const smooth = smoothByKey[c.key];
+      smooth.alpha += (c.targetAlpha - smooth.alpha) * damp;
+      smooth.offsetY += (c.offsetY - smooth.offsetY) * damp;
+
+      if (smooth.alpha <= 0.02) {
+        if (el.style.visibility !== "hidden") el.style.visibility = "hidden";
+        continue;
+      }
+      if (el.style.visibility !== "visible") el.style.visibility = "visible";
+      el.style.opacity = smooth.alpha >= 0.985 ? "1" : smooth.alpha.toFixed(2);
+      el.style.transform = `translate3d(${c.sx.toFixed(1)}px, ${(c.sy + smooth.offsetY).toFixed(1)}px, 0) translate(-50%, -50%)`;
     }
   });
 
@@ -1260,9 +1353,9 @@ export function PlanetarySolarSystem({
 
       {/* 360 Tour Active HUD Indicator (Aligned to top-right control slot) */}
       {isSolarTourActive && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-30 w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-14 pt-7 sm:pt-9 flex justify-end">
-          <div className="pointer-events-auto inline-flex items-center gap-3 px-3.5 py-2 rounded-xl border border-starlight-gold/40 bg-[#050814]/92 shadow-[0_8px_28px_rgba(0,0,0,0.6)] animate-fade-in">
-            <span className="font-mono text-xs font-medium tracking-wide text-starlight-gold whitespace-nowrap">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-30 w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-14 pt-6 sm:pt-8 flex justify-end">
+          <div className="pointer-events-auto inline-flex items-center gap-4 min-h-[40px] border-b border-starlight-gold/75 animate-fade-in">
+            <span className="font-mono text-xs font-medium tracking-wide text-starlight-gold whitespace-nowrap drop-shadow-[0_1px_8px_rgba(0,0,0,0.95)]">
               360° Orbit
               {activeTourProject ? ` · ${activeTourProject.name}` : ""}
             </span>
@@ -1272,7 +1365,7 @@ export function PlanetarySolarSystem({
                 e.stopPropagation();
                 stopSolarTour();
               }}
-              className="font-mono text-[11px] px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.06] text-slate-200 hover:text-white hover:border-rose-400/60 hover:bg-rose-500/15 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="font-mono text-xs text-slate-300 hover:text-white underline underline-offset-4 decoration-white/30 hover:decoration-rose-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               Exit
             </button>
@@ -1338,19 +1431,9 @@ export function PlanetarySolarSystem({
         />
       </Canvas>
 
-      {/* GPU-Composited Screen-Space Label Layer (Zero scale() repaints, Zero Drei portals) */}
+      {/* GPU-Composited Screen-Space Astronomical Label Layer (Unboxed, Zero Dots, De-Cluttered) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden z-10 select-none">
-        {/* 1. Central Sun Label (Quiet unboxed core telemetry) */}
-        <div
-          ref={(el) => bindLabelRef("sun", el)}
-          className="absolute left-0 top-0 z-10 will-change-transform [contain:layout_style]"
-        >
-          <span className="font-mono text-[9px] font-medium text-starlight-gold/80 tracking-[0.28em] uppercase whitespace-nowrap drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
-            Galactic Core
-          </span>
-        </div>
-
-        {/* 2. Topic Planet Labels (Sleek architectural domain tags) */}
+        {/* 1. Topic Planet Labels (Clean unboxed chart typography with hairline color accent) */}
         {TOPIC_SYSTEMS.map((hub) => {
           const isHubHovered = hoveredHubId === hub.id;
           return (
@@ -1359,31 +1442,22 @@ export function PlanetarySolarSystem({
               ref={(el) => bindLabelRef(`hub:${hub.id}`, el)}
               className="absolute left-0 top-0 z-[15] will-change-transform [contain:layout_style]"
             >
-              <div
-                className="inline-flex items-center gap-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.16em] px-2 py-0.5 rounded-md border whitespace-nowrap pointer-events-none transition-colors duration-150"
+              <span
+                className="inline-block font-mono text-[10px] font-semibold uppercase tracking-[0.2em] pb-0.5 border-b whitespace-nowrap pointer-events-none transition-colors duration-150"
                 style={{
-                  color: isHubHovered ? "#ffffff" : "#e2e8f0",
-                  background: isHubHovered
-                    ? "rgba(8, 13, 30, 0.92)"
-                    : "rgba(4, 8, 20, 0.78)",
-                  borderColor: isHubHovered ? `${hub.colorHex}cc` : "rgba(255, 255, 255, 0.12)",
-                  boxShadow: isHubHovered
-                    ? `0 2px 14px ${hub.colorHex}40`
-                    : "0 2px 8px rgba(0, 0, 0, 0.55)",
+                  color: isHubHovered ? "#ffffff" : "#f1f5f9",
+                  borderColor: isHubHovered ? hub.colorHex : `${hub.colorHex}78`,
+                  textShadow:
+                    "0 1px 10px rgba(2, 6, 23, 0.98), 0 0 18px rgba(2, 6, 23, 0.92)",
                 }}
               >
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ backgroundColor: hub.colorHex }}
-                />
-                <span>{hub.name}</span>
-              </div>
+                {hub.name}
+              </span>
             </div>
           );
         })}
 
-        {/* 3. Orbiting Project Moon Labels (Single-line clean tags without nested double-pills) */}
+        {/* 2. Orbiting Project Moon Labels (Native accessible buttons, unboxed typography) */}
         {PROJECT_MOONS.map((moon) => {
           const hub = HUB_MAP[moon.parentHubId];
           const isMoonHovered = hoveredProjectId === moon.id;
@@ -1395,7 +1469,8 @@ export function PlanetarySolarSystem({
                 isMoonHovered ? "z-30" : "z-20"
               }`}
             >
-              <div
+              <button
+                type="button"
                 data-project-moon={moon.id}
                 onMouseEnter={() => {
                   playHoverSound();
@@ -1411,43 +1486,26 @@ export function PlanetarySolarSystem({
                 className={`${
                   isInteractive
                     ? "pointer-events-auto cursor-pointer opacity-100"
-                    : "pointer-events-none opacity-75"
-                } transition-all duration-150 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border`}
+                    : "pointer-events-none opacity-80"
+                } inline-flex items-center gap-1 px-2 py-1 min-h-[28px] font-sans text-[11px] font-medium tracking-wide whitespace-nowrap border-b transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60`}
                 style={{
-                  background: isMoonHovered
-                    ? "rgba(11, 17, 38, 0.94)"
-                    : "rgba(4, 8, 20, 0.76)",
-                  borderColor: isMoonHovered ? `${hub.colorHex}cc` : "rgba(255, 255, 255, 0.10)",
-                  boxShadow: isMoonHovered
-                    ? `0 4px 16px ${hub.colorHex}45`
-                    : "0 2px 6px rgba(0, 0, 0, 0.5)",
+                  color: isMoonHovered ? "#ffffff" : "#cbd5e1",
+                  borderColor: isMoonHovered ? hub.colorHex : "transparent",
+                  textShadow:
+                    "0 1px 8px rgba(2, 6, 23, 0.98), 0 0 14px rgba(2, 6, 23, 0.92)",
                 }}
               >
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{
-                    backgroundColor: hub.colorHex,
-                    opacity: isMoonHovered ? 1 : 0.8,
-                  }}
-                />
-                <span
-                  className={`font-mono text-[9.5px] font-medium whitespace-nowrap tracking-wide transition-colors duration-150 ${
-                    isMoonHovered ? "text-white" : "text-slate-200/95"
-                  }`}
-                >
-                  {moon.name}
-                </span>
+                <span>{moon.name}</span>
                 {isInteractive && isMoonHovered && (
                   <span
                     aria-hidden="true"
-                    className="font-mono text-[9px] leading-none"
+                    className="font-mono text-[10px] leading-none"
                     style={{ color: hub.colorHex }}
                   >
                     ↗
                   </span>
                 )}
-              </div>
+              </button>
             </div>
           );
         })}

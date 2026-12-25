@@ -190,18 +190,18 @@ vec3 compute3DParallaxStars(vec2 centered, float travel, float streakStrength, f
       float streakScale = 1.0 + streakStrength * (1.0 - z) * clamp(radialDist * 2.2, 0.2, 1.8) * 3.8;
       float d = length(vec2(along / streakScale, across));
 
-      float radius = mix(0.055, 0.018, z);
+      float radius = mix(0.024, 0.008, z) * (1.0 + streakStrength * 0.45);
       float core = 1.0 - smoothstep(0.0, radius, d);
-      float halo = (1.0 - smoothstep(0.0, radius * 3.6, d)) * 0.28;
+      float halo = (1.0 - smoothstep(0.0, radius * 2.1, d)) * 0.16;
 
       // Smooth birth in deep distance & clean fade before clipping behind lens
-      float depthFade = (1.0 - smoothstep(0.72, 1.0, z)) * smoothstep(0.02, 0.16, z);
+      float depthFade = (1.0 - smoothstep(0.72, 1.0, z)) * smoothstep(0.04, 0.20, z);
 
       vec3 col = mix(vec3(0.58, 0.86, 1.0), vec3(1.0, 0.80, 0.42), rnd.y);
       if (rnd.x > 0.90) col = vec3(0.86, 0.78, 1.0); // Nebula lavender star
       if (rnd.x > 0.95) col = vec3(1.0, 0.98, 0.95);
 
-      accum += col * (core * 1.35 + halo) * depthFade * (0.65 + 0.55 * streakStrength);
+      accum += col * (core * 1.4 + halo) * depthFade * (0.65 + 0.55 * streakStrength);
     }
   }
 
