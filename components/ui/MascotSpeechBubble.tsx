@@ -61,7 +61,7 @@ export function MascotSpeechBubble({
     <div
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
-      className={`absolute z-[100002] transition-all duration-200 ease-out select-none will-change-transform ${
+      className={`absolute z-[100002] transition-[opacity,transform] duration-200 ease-out select-none will-change-transform ${
         visible
           ? "opacity-100 translate-y-0 scale-100 pointer-events-auto"
           : "opacity-0 translate-y-1 scale-[0.97] pointer-events-none"
@@ -79,7 +79,7 @@ export function MascotSpeechBubble({
           e.stopPropagation();
           onCycle();
         }}
-        className="relative group rounded-xl bg-[#070b17]/[0.96] border border-white/[0.13] shadow-[0_16px_40px_-10px_rgba(0,0,0,0.9),0_0_0_1px_rgba(139,92,246,0.16)] px-3.5 py-3 cursor-pointer transition-colors duration-200 hover:border-nebula-violet/45"
+        className="relative group rounded-xl bg-[#070b17] border border-white/[0.13] shadow-[0_16px_40px_-10px_rgba(0,0,0,0.9),0_0_0_1px_rgba(139,92,246,0.16)] px-3.5 py-3 cursor-pointer transition-colors duration-200 hover:border-nebula-violet/45"
       >
         {/* Subtle top luminous hairline */}
         <span
@@ -110,7 +110,7 @@ export function MascotSpeechBubble({
               onDismiss();
             }}
             aria-label="Dismiss speech bubble"
-            className="flex items-center justify-center w-5 h-5 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0 minigame-cursor-native"
+            className="flex items-center justify-center w-11 h-11 -mr-2 -my-2 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0 minigame-cursor-native"
           >
             <X className="w-3 h-3" />
           </button>
@@ -130,7 +130,7 @@ export function MascotSpeechBubble({
               e.stopPropagation();
               onAction();
             }}
-            className="mt-3 w-full py-1.5 px-3 rounded-lg bg-starlight-gold text-void-black font-mono text-xs font-bold hover:bg-amber-300 active:scale-[0.98] transition-all cursor-pointer minigame-cursor-native whitespace-nowrap"
+            className="mt-3 w-full min-h-[44px] py-2.5 px-3 rounded-lg bg-starlight-gold text-void-black font-mono text-xs font-bold hover:bg-amber-300 active:scale-[0.98] transition-[background-color,transform] cursor-pointer minigame-cursor-native whitespace-nowrap"
           >
             {actionLabel}
           </button>

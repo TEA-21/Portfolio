@@ -548,8 +548,16 @@ export function CosmicBackground() {
       powerPreference: "high-performance",
     });
 
+    const markCosmicReady = () => {
+      if (!flightTelemetry.cosmicBgReady) {
+        flightTelemetry.cosmicBgReady = true;
+        window.dispatchEvent(new CustomEvent("cosmic-bg-ready"));
+      }
+    };
+
     if (!gl) {
       console.warn("WebGL2 not supported, fallback active.");
+      markCosmicReady();
       return;
     }
 
@@ -614,10 +622,16 @@ export function CosmicBackground() {
       return true;
     };
 
-    if (!initPipeline()) return;
+    if (!initPipeline()) {
+      markCosmicReady();
+      return;
+    }
+
+    let isMobileViewport = window.innerWidth < 768;
 
     const resize = () => {
       if (!canvas) return;
+      isMobileViewport = window.innerWidth < 768;
       const maxDpr = isSoftwareGl ? 1.0 : 1.25;
       const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const width = Math.floor(window.innerWidth * dpr);
@@ -689,11 +703,12 @@ export function CosmicBackground() {
       gl.uniform1f(uCameraZLoc, camZ);
       gl.uniform1f(uVelocityLoc, vel);
       gl.uniform2f(uBankLoc, flightTelemetry.bankX, flightTelemetry.bankY);
-      gl.uniform1f(uIsMobileLoc, window.innerWidth < 768 ? 1.0 : 0.0);
+      gl.uniform1f(uIsMobileLoc, isMobileViewport ? 1.0 : 0.0);
       gl.uniform1f(uWarpIntensityLoc, currentWarp.current);
       gl.uniform1f(uReducedMotionLoc, flightTelemetry.reducedMotion ? 1.0 : 0.0);
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
+      markCosmicReady();
     };
 
     animationFrameId = requestAnimationFrame(render);

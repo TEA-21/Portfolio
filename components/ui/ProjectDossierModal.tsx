@@ -114,7 +114,7 @@ export function ProjectDossierModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="project-dossier-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#030712]/80 animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#030712]/80 animate-fade-enter"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -123,7 +123,7 @@ export function ProjectDossierModal({
     >
       <div
         id="project-detail-modal-panel"
-        className="relative w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-[#080a10] border border-white/[0.09] shadow-[0_28px_80px_-20px_rgba(0,0,0,0.92)] overflow-hidden animate-in fade-in zoom-in-[0.98] duration-150 select-text"
+        className="relative w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-[#080a10] border border-white/[0.09] shadow-[0_28px_80px_-20px_rgba(0,0,0,0.92)] overflow-hidden animate-modal-enter select-text"
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── Split-Pane Content Area ── */}
@@ -150,7 +150,7 @@ export function ProjectDossierModal({
                 onClick={onClose}
                 onMouseEnter={() => playHoverSound()}
                 aria-label="Close project details"
-                className="lg:hidden inline-flex items-center justify-center w-10 h-10 -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                className="lg:hidden inline-flex items-center justify-center w-11 h-11 -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -195,7 +195,7 @@ export function ProjectDossierModal({
                   onClick={onClose}
                   onMouseEnter={() => playHoverSound()}
                   aria-label="Close project details"
-                  className="inline-flex items-center gap-2 h-10 px-2.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                  className="inline-flex items-center gap-2 h-11 px-2.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                 >
                   <span className="font-mono text-[11px] text-slate-500">Esc</span>
                   <X className="w-4 h-4" />
@@ -257,7 +257,7 @@ export function ProjectDossierModal({
                 rel="noopener noreferrer"
                 onMouseEnter={() => playHoverSound()}
                 onClick={() => playSelectSound()}
-                className="interactive inline-flex items-center justify-between gap-3 w-full px-5 py-2.5 min-h-[42px] rounded-lg bg-slate-100 text-[#080a10] hover:bg-white font-sans text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                className="interactive inline-flex items-center justify-between gap-3 w-full px-5 py-2.5 min-h-[44px] rounded-lg bg-slate-100 text-[#080a10] hover:bg-white font-sans text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
               >
                 <span>View on GitHub</span>
                 <ArrowUpRight className="w-4 h-4 shrink-0" />
@@ -270,7 +270,7 @@ export function ProjectDossierModal({
                   rel="noopener noreferrer"
                   onMouseEnter={() => playHoverSound()}
                   onClick={() => playSelectSound()}
-                  className="interactive inline-flex items-center justify-between gap-3 w-full px-5 py-2.5 min-h-[42px] rounded-lg border border-white/[0.14] bg-transparent text-slate-100 hover:bg-white/[0.05] hover:border-white/25 font-sans text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                  className="interactive inline-flex items-center justify-between gap-3 w-full px-5 py-2.5 min-h-[44px] rounded-lg border border-white/[0.14] bg-transparent text-slate-100 hover:bg-white/[0.05] hover:border-white/25 font-sans text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                 >
                   <span>Open live demo</span>
                   <ArrowUpRight className="w-4 h-4 shrink-0 text-slate-400" />
@@ -291,7 +291,7 @@ export function ProjectDossierModal({
                 type="button"
                 onClick={onClose}
                 onMouseEnter={() => playHoverSound()}
-                className="font-sans text-xs font-medium text-slate-400 hover:text-slate-100 px-3 py-2 min-h-[38px] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="font-sans text-xs font-medium text-slate-400 hover:text-slate-100 px-3 py-2 min-h-[44px] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 End tour
               </button>
@@ -300,7 +300,7 @@ export function ProjectDossierModal({
                   type="button"
                   onClick={onNextSpeedRunStep}
                   onMouseEnter={() => playHoverSound()}
-                  className="inline-flex items-center gap-1.5 font-sans text-xs font-medium px-4 py-2 min-h-[38px] rounded-lg bg-slate-100 text-[#080a10] hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 font-sans text-xs font-medium px-4 py-2 min-h-[44px] rounded-lg bg-slate-100 text-[#080a10] hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>Next project</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -310,7 +310,7 @@ export function ProjectDossierModal({
                   type="button"
                   onClick={onFinishSpeedRun}
                   onMouseEnter={() => playHoverSound()}
-                  className="inline-flex items-center gap-1.5 font-sans text-xs font-medium px-4 py-2 min-h-[38px] rounded-lg bg-slate-100 text-[#080a10] hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 font-sans text-xs font-medium px-4 py-2 min-h-[44px] rounded-lg bg-slate-100 text-[#080a10] hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>Finish tour</span>
                 </button>
@@ -323,7 +323,7 @@ export function ProjectDossierModal({
               type="button"
               onClick={() => handleNavigate(prevProject.id)}
               onMouseEnter={() => playHoverSound()}
-              className="group inline-flex items-center gap-2.5 min-h-[40px] pr-3 text-left text-slate-400 hover:text-slate-100 transition-colors cursor-pointer min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 rounded-lg"
+              className="group inline-flex items-center gap-2.5 min-h-[44px] pr-3 text-left text-slate-400 hover:text-slate-100 transition-colors cursor-pointer min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 rounded-lg"
             >
               <ArrowLeft className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:-translate-x-0.5" />
               <span className="font-sans text-xs font-medium whitespace-nowrap">
@@ -338,7 +338,7 @@ export function ProjectDossierModal({
               type="button"
               onClick={() => handleNavigate(nextProject.id)}
               onMouseEnter={() => playHoverSound()}
-              className="group inline-flex items-center gap-2.5 min-h-[40px] pl-3 text-right text-slate-400 hover:text-slate-100 transition-colors cursor-pointer min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 rounded-lg"
+              className="group inline-flex items-center gap-2.5 min-h-[44px] pl-3 text-right text-slate-400 hover:text-slate-100 transition-colors cursor-pointer min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 rounded-lg"
             >
               <span className="hidden sm:inline font-sans text-xs text-slate-500 group-hover:text-slate-300 truncate max-w-[180px] transition-colors">
                 {nextProject.name}

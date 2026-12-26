@@ -44,5 +44,6 @@ next-env.d.ts
 # scratch artifacts
 scratch/
 /*.png
+run.log
 
 .projectmem/

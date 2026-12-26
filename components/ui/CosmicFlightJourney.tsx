@@ -20,6 +20,7 @@ import { usePortfolioStore } from "@/lib/store";
 import {
   flightTelemetry,
   stepFlightTelemetry,
+  isFlightTelemetrySettled,
   scrollToFlightProgress,
   FLIGHT_STOPS,
 } from "@/lib/flightTelemetry";
@@ -52,11 +53,22 @@ function computeDwellTranslateZ(relZ: number, dwellHalfBand: number, pxPerUnit: 
 export function CosmicFlightJourney() {
   const isSolarTourActive = usePortfolioStore((s) => s.isSolarTourActive);
   const isSpeedRunActive = usePortfolioStore((s) => s.isSpeedRunActive);
+  const isMinigameOpen = usePortfolioStore((s) => s.isMinigameOpen);
   const tourActiveRef = useRef(false);
+  const minigameOpenRef = useRef(false);
+  const wakeRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     tourActiveRef.current = isSolarTourActive || isSpeedRunActive;
+    wakeRef.current?.();
   }, [isSolarTourActive, isSpeedRunActive]);
+
+  useEffect(() => {
+    minigameOpenRef.current = isMinigameOpen;
+    if (!isMinigameOpen) {
+      wakeRef.current?.();
+    }
+  }, [isMinigameOpen]);
 
   const runwayRef = useRef<HTMLDivElement>(null);
   const heroRef = useRef<HTMLElement>(null);
@@ -69,38 +81,59 @@ export function CosmicFlightJourney() {
   useEffect(() => {
     flightTelemetry.isMounted = true;
 
+    let rafId: number | null = null;
+    let lastTime = performance.now();
+    let cachedWidth = window.innerWidth || 1280;
+    let cachedHeight = window.innerHeight || 720;
+
+    const wakeLoop = () => {
+      if (rafId === null && !document.hidden && !minigameOpenRef.current) {
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    wakeRef.current = wakeLoop;
+
     const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     flightTelemetry.reducedMotion = reducedMotionQuery.matches;
     const handleMotionChange = (e: MediaQueryListEvent) => {
       flightTelemetry.reducedMotion = e.matches;
+      wakeLoop();
     };
     reducedMotionQuery.addEventListener("change", handleMotionChange);
 
     const updateRawScroll = () => {
+      cachedWidth = window.innerWidth || 1280;
+      cachedHeight = window.innerHeight || 720;
       const maxScroll = Math.max(
-        document.documentElement.scrollHeight - window.innerHeight,
+        document.documentElement.scrollHeight - cachedHeight,
         1
       );
       flightTelemetry.rawProgress = clamp(window.scrollY / maxScroll, 0, 1);
+      wakeLoop();
     };
     updateRawScroll();
     // Snap initial damped state to match restored scroll position on page reload
     flightTelemetry.progress = flightTelemetry.rawProgress;
 
     const handleMouseMove = (e: MouseEvent) => {
-      const w = window.innerWidth || 1;
-      const h = window.innerHeight || 1;
-      flightTelemetry.targetPointerX = clamp((e.clientX / w) * 2 - 1, -1, 1);
-      flightTelemetry.targetPointerY = clamp((e.clientY / h) * 2 - 1, -1, 1);
+      flightTelemetry.targetPointerX = clamp((e.clientX / cachedWidth) * 2 - 1, -1, 1);
+      flightTelemetry.targetPointerY = clamp((e.clientY / cachedHeight) * 2 - 1, -1, 1);
+      wakeLoop();
     };
 
     const handleTouchMove = (e: TouchEvent) => {
       if (e.touches.length > 0) {
         const touch = e.touches[0];
-        const w = window.innerWidth || 1;
-        const h = window.innerHeight || 1;
-        flightTelemetry.targetPointerX = clamp((touch.clientX / w) * 2 - 1, -1, 1);
-        flightTelemetry.targetPointerY = clamp((touch.clientY / h) * 2 - 1, -1, 1);
+        flightTelemetry.targetPointerX = clamp((touch.clientX / cachedWidth) * 2 - 1, -1, 1);
+        flightTelemetry.targetPointerY = clamp((touch.clientY / cachedHeight) * 2 - 1, -1, 1);
+        wakeLoop();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        wakeLoop();
       }
     };
 
@@ -114,13 +147,12 @@ export function CosmicFlightJourney() {
     window.addEventListener("resize", updateRawScroll, { passive: true });
     window.addEventListener("mousemove", handleMouseMove, { passive: true });
     window.addEventListener("touchmove", handleTouchMove, { passive: true });
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("summon-mascot-to-bio", handleSummonBio);
 
-    let rafId: number;
-    let lastTime = performance.now();
-
-    const tick = (now: number) => {
-      rafId = requestAnimationFrame(tick);
+    function tick(now: number) {
+      rafId = null;
+      if (document.hidden || minigameOpenRef.current) return;
 
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
@@ -135,7 +167,7 @@ export function CosmicFlightJourney() {
       const bankX = flightTelemetry.bankX;
       const bankY = flightTelemetry.bankY;
       const reduced = flightTelemetry.reducedMotion;
-      const isMobile = window.innerWidth < 768;
+      const isMobile = cachedWidth < 768;
 
       // ── 1. Station 1: Hero Floating Plane (z = 0) ─────────────────
       const heroEl = heroRef.current;
@@ -193,7 +225,7 @@ export function CosmicFlightJourney() {
           bioSectionEl.style.pointerEvents = maxBioOp > 0.35 ? "auto" : "none";
 
           // Viewport-aware 3D separation so narrow/split-screen layouts never collide or clip
-          const vw = window.innerWidth || 1280;
+          const vw = cachedWidth;
           const isStacked = vw < 768;
           const vwScale = clamp(vw / 1440, 0.42, 1.0);
 
@@ -255,18 +287,23 @@ export function CosmicFlightJourney() {
         footerEl.style.visibility = footerOp > 0.01 ? "visible" : "hidden";
         footerEl.style.pointerEvents = footerOp > 0.5 ? "auto" : "none";
       }
-    };
+      if (!isFlightTelemetrySettled()) {
+        rafId = requestAnimationFrame(tick);
+      }
+    }
 
-    rafId = requestAnimationFrame(tick);
+    wakeLoop();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      wakeRef.current = null;
       flightTelemetry.isMounted = false;
       reducedMotionQuery.removeEventListener("change", handleMotionChange);
       window.removeEventListener("scroll", updateRawScroll);
       window.removeEventListener("resize", updateRawScroll);
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("touchmove", handleTouchMove);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("summon-mascot-to-bio", handleSummonBio);
     };
   }, []);

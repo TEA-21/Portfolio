@@ -571,7 +571,7 @@ export function MinigameCutsceneStage({
         <div
           id="cutscene-dialogue-quip"
           data-testid="cutscene-dialogue-quip"
-          className="fixed pointer-events-none z-[100004] will-change-transform animate-in zoom-in-75 duration-200"
+          className="fixed pointer-events-none z-[100004] will-change-transform animate-modal-enter"
           style={{ left: quipLeft, top: quipTop }}
         >
           <div className="relative rounded-xl bg-[#070b17]/[0.96] border border-lime-400/65 text-lime-200 shadow-[0_14px_36px_-8px_rgba(0,0,0,0.9),0_0_24px_rgba(74,222,128,0.28)] px-3.5 py-2.5 max-w-[316px]">

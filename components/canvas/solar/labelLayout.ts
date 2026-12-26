@@ -33,7 +33,8 @@ export function computeLabelVisibility(
   sunScreenY: number,
   sunOcclusionRadiusPx: number,
   sunNdcZ: number,
-  planetOccluders: ScreenOccluder[] = []
+  planetOccluders: ScreenOccluder[] = [],
+  isCompact = false
 ): void {
   const n = candidates.length;
   // Reset outputs
@@ -45,31 +46,35 @@ export function computeLabelVisibility(
       continue;
     }
     let alpha = c.edgeAlpha;
-    // Cleanly fade non-hovered labels that pass directly behind or across the bright solar core
+    // Cleanly hide non-hovered labels that pass behind or across the bright solar core
     if (c.priority < 3) {
       const dx = c.sx - sunScreenX;
       const dy = c.sy - sunScreenY;
       const dist = Math.sqrt(dx * dx + dy * dy);
       if (dist < sunOcclusionRadiusPx && c.ndcZ >= sunNdcZ - 0.015) {
-        const t = Math.max(0, Math.min(1, dist / Math.max(sunOcclusionRadiusPx, 1)));
-        alpha *= t * t * t;
+        c.targetAlpha = 0;
+        continue;
       }
-      // Also tuck away non-hovered moon labels passing directly across or behind a planet disc
+      // Also hide non-hovered moon labels passing directly across or behind a planet disc
       if (c.priority === 1 && alpha > 0.02) {
+        let occludedByPlanet = false;
         for (let p = 0; p < planetOccluders.length; p++) {
           const occ = planetOccluders[p];
           const pdx = c.sx - occ.sx;
           const pdy = c.sy - occ.sy;
           const pdist = Math.sqrt(pdx * pdx + pdy * pdy);
           if (pdist < occ.radiusPx && c.ndcZ >= occ.ndcZ - 0.01) {
-            const pt = Math.max(0, Math.min(1, pdist / Math.max(occ.radiusPx, 1)));
-            alpha *= pt * pt;
+            occludedByPlanet = true;
             break;
           }
         }
+        if (occludedByPlanet) {
+          c.targetAlpha = 0;
+          continue;
+        }
       }
     }
-    c.targetAlpha = alpha;
+    c.targetAlpha = alpha < 0.5 ? 0 : alpha;
   }
 
   // Sort indices by descending priority (hovered -> planet hubs -> moons), then closer depth
@@ -88,58 +93,75 @@ export function computeLabelVisibility(
     candidates[j + 1] = keyItem;
   }
 
-  const padX = 12;
-  const padY = 6;
+  const padX = isCompact ? 6 : 12;
+  const padY = isCompact ? 4 : 6;
+  const maxNudge = isCompact ? 72 : 48;
 
-  // Resolve overlaps against higher-priority already-accepted labels
+  // Resolve overlaps against higher-priority already-accepted labels (zero allocation)
   for (let i = 0; i < n; i++) {
     const curr = candidates[i];
     if (curr.targetAlpha <= 0.05) continue;
 
-    let overlapped = false;
+    let collidesAtOrigin = false;
     for (let j = 0; j < i; j++) {
       const prev = candidates[j];
-      if (prev.targetAlpha < 0.35) continue;
+      if (prev.targetAlpha <= 0.05) continue;
+      if (
+        Math.abs(curr.sx - prev.sx) < curr.halfW + prev.halfW + padX &&
+        Math.abs(curr.sy - (prev.sy + prev.offsetY)) < curr.halfH + prev.halfH + padY
+      ) {
+        collidesAtOrigin = true;
+        break;
+      }
+    }
+    if (!collidesAtOrigin) continue;
 
-      const py = prev.sy + prev.offsetY;
-      const cy = curr.sy + curr.offsetY;
-      const dx = Math.abs(curr.sx - prev.sx);
-      const dy = Math.abs(cy - py);
+    // Pick closest non-overlapping vertical stagger above/below any earlier x-overlapping label
+    let found = false;
+    let bestOffset = maxNudge + 1;
+    let bestAbs = maxNudge + 1;
 
-      if (dx < curr.halfW + prev.halfW + padX && dy < curr.halfH + prev.halfH + padY) {
-        // Try a subtle vertical nudge away from the higher-priority label first
-        const nudgeDir = curr.sy >= py ? 1 : -1;
-        const testOffset = nudgeDir * (curr.halfH + prev.halfH + padY - dy + 2);
-        if (Math.abs(testOffset) <= 24) {
-          curr.offsetY += testOffset;
-          // Re-check against all earlier labels after nudge
-          let stillBlocked = false;
-          for (let k = 0; k < i; k++) {
-            const other = candidates[k];
-            if (other.targetAlpha < 0.35) continue;
-            const oy = other.sy + other.offsetY;
-            if (
-              Math.abs(curr.sx - other.sx) < curr.halfW + other.halfW + padX &&
-              Math.abs(curr.sy + curr.offsetY - oy) < curr.halfH + other.halfH + padY
-            ) {
-              stillBlocked = true;
-              break;
-            }
-          }
-          if (stillBlocked) {
-            curr.offsetY = 0;
-            overlapped = true;
+    for (let j = 0; j < i; j++) {
+      const anchor = candidates[j];
+      if (anchor.targetAlpha <= 0.05) continue;
+      if (Math.abs(curr.sx - anchor.sx) >= curr.halfW + anchor.halfW + padX) continue;
+
+      const ay = anchor.sy + anchor.offsetY;
+      const requiredDy = curr.halfH + anchor.halfH + padY + 2;
+
+      for (let dir = -1; dir <= 1; dir += 2) {
+        const testOffset = ay + dir * requiredDy - curr.sy;
+        const absOffset = Math.abs(testOffset);
+        if (absOffset > maxNudge || absOffset >= bestAbs) continue;
+
+        let blocked = false;
+        const testY = curr.sy + testOffset;
+        for (let k = 0; k < i; k++) {
+          const other = candidates[k];
+          if (other.targetAlpha <= 0.05) continue;
+          if (
+            Math.abs(curr.sx - other.sx) < curr.halfW + other.halfW + padX &&
+            Math.abs(testY - (other.sy + other.offsetY)) < curr.halfH + other.halfH + padY
+          ) {
+            blocked = true;
             break;
           }
-        } else {
-          overlapped = true;
-          break;
+        }
+        if (!blocked) {
+          bestOffset = testOffset;
+          bestAbs = absOffset;
+          found = true;
         }
       }
     }
 
-    if (overlapped && curr.priority < 3) {
-      curr.targetAlpha = 0;
+    if (found) {
+      curr.offsetY = bestOffset;
+    } else {
+      curr.offsetY = 0;
+      if (curr.priority < 3) {
+        curr.targetAlpha = 0;
+      }
     }
   }
 }

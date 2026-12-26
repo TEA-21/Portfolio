@@ -45,8 +45,14 @@ import {
   stopCutsceneAudio,
   ensureAudioResumed,
 } from "@/lib/audio";
+import dynamic from "next/dynamic";
 import { MascotSpeechBubble } from "./MascotSpeechBubble";
-import { MinigameCutsceneStage, CutsceneStagePhase } from "./MinigameCutsceneStage";
+import type { CutsceneStagePhase } from "./MinigameCutsceneStage";
+
+const MinigameCutsceneStage = dynamic(
+  () => import("./MinigameCutsceneStage").then((mod) => mod.MinigameCutsceneStage),
+  { ssr: false }
+);
 import {
   DialogueShuffleBag,
   DialogueItem,
@@ -235,6 +241,10 @@ export function FlyingMascotCompanion() {
   });
 
   const [tourSpeech, setTourSpeech] = useState<string | null>(null);
+  const tourSpeechRef = useRef<string | null>(null);
+  useEffect(() => {
+    tourSpeechRef.current = tourSpeech;
+  }, [tourSpeech]);
   const tourTimeoutRef = useRef<NodeJS.Timeout[]>([]);
 
   const clearTourTimeouts = () => {
@@ -282,6 +292,10 @@ export function FlyingMascotCompanion() {
   const shuffleBagRef = useRef<DialogueShuffleBag | null>(null);
   const [activeDialogue, setActiveDialogue] = useState<DialogueItem | null>(null);
   const [isSpeechBubbleVisible, setIsSpeechBubbleVisible] = useState(false);
+  const isSpeechBubbleVisibleRef = useRef(false);
+  useEffect(() => {
+    isSpeechBubbleVisibleRef.current = isSpeechBubbleVisible;
+  }, [isSpeechBubbleVisible]);
   const [isMascotWiggling, setIsMascotWiggling] = useState(false);
   const bubbleHoveredRef = useRef(false);
   const speechDurationTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -291,14 +305,16 @@ export function FlyingMascotCompanion() {
     shuffleBagRef.current = new DialogueShuffleBag();
   }, []);
 
-  const triggerDialogueDuringBreak = () => {
+  const triggerDialogueDuringBreak = useCallback(() => {
     const state = storeApi.getState();
     const now = performance.now();
     // Cooldown check: at least 14 seconds between dialogues unless triggered manually
     if (now - lastSpeechTimeRef.current < 14000) return;
 
+    if (window.innerWidth < 768) return;
+
     if (
-      isHUDOpen ||
+      isHUDOpenRef.current ||
       state.isSpeedRunActive ||
       state.isMinigameOpen ||
       state.isSolarTourActive ||
@@ -332,12 +348,13 @@ export function FlyingMascotCompanion() {
         setIsSpeechBubbleVisible(false);
       }
     }, durationMs);
-  };
+  }, [storeApi]);
 
   // Initial welcome speech on load (1.5s delay onboarding intro pointing to MENU)
   useEffect(() => {
     if (!isReady) return;
     const initialTimer = setTimeout(() => {
+      if (window.innerWidth < 768) return;
       const state = storeApi.getState();
       if (
         isHUDOpenRef.current ||
@@ -353,7 +370,7 @@ export function FlyingMascotCompanion() {
         category: "cadet_quips",
         categoryLabel: "SYSTEM PROTOCOL",
         badgeColor: "#8b5cf6",
-        text: "Greetings, Explorer! I'm ARIA. Click my MENU button above for a 30s Speed Run tour, AI chat, or the arcade minigame! 🚀",
+        text: "I'm ARIA! Use my MENU button for a 30s tour, AI chat, or minigame. 🚀",
       };
 
       setActiveDialogue(introItem);
@@ -382,7 +399,7 @@ export function FlyingMascotCompanion() {
       clearTimeout(initialTimer);
       if (speechDurationTimerRef.current) clearTimeout(speechDurationTimerRef.current);
     };
-  }, [isReady]);
+  }, [isReady, storeApi]);
 
   // ── 25-Second Proactive User Engagement Minigame Invite (Once per session) ──
   useEffect(() => {
@@ -394,12 +411,13 @@ export function FlyingMascotCompanion() {
         if (hasTriggeredMinigameInviteRef.current) return;
         const state = storeApi.getState();
         if (
+          window.innerWidth < 768 ||
           isHUDOpenRef.current ||
           state.isMinigameOpen ||
           state.isSpeedRunActive ||
           state.isSolarTourActive
         ) {
-          // If HUD or minigame is currently active, retry after 4 seconds
+          // If on mobile or HUD/minigame is active, retry after 4 seconds
           retryTimer = setTimeout(tryShowInvite, 4000);
           return;
         }
@@ -443,7 +461,7 @@ export function FlyingMascotCompanion() {
       clearTimeout(engagementTimer);
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [isReady]);
+  }, [isReady, storeApi]);
 
   const handleCycleDialogue = () => {
     if (!shuffleBagRef.current) return;
@@ -584,24 +602,27 @@ export function FlyingMascotCompanion() {
   });
 
   // Clean Guardrail Interruption Reset (Refinement 5)
-  const resetRoamToIdle = (roam: RoamKinematics) => {
-    roam.phase = "resting";
-    roam.restElapsed = 0;
-    roam.flightElapsed = 0;
-    roam.isSpinning = false;
-    roam.spinAngle = 0;
-    roam.spinElapsed = 0;
-    roam.pathLoop.active = false;
-    roam.surge.active = false;
-    roam.turbo.active = false;
-    roam.stunts = [];
-    isSpinningRef.current = false;
-    spinAngleRef.current = 0;
-    if (poseRef.current === "thrust" && !isDraggingRef.current && acrobatRef.current.phase === "none") {
-      updatePose("idle");
-    }
-    setTimeout(triggerDialogueDuringBreak, 900);
-  };
+  const resetRoamToIdle = useCallback(
+    (roam: RoamKinematics) => {
+      roam.phase = "resting";
+      roam.restElapsed = 0;
+      roam.flightElapsed = 0;
+      roam.isSpinning = false;
+      roam.spinAngle = 0;
+      roam.spinElapsed = 0;
+      roam.pathLoop.active = false;
+      roam.surge.active = false;
+      roam.turbo.active = false;
+      roam.stunts = [];
+      isSpinningRef.current = false;
+      spinAngleRef.current = 0;
+      if (poseRef.current === "thrust" && !isDraggingRef.current && acrobatRef.current.phase === "none") {
+        updatePose("idle");
+      }
+      setTimeout(triggerDialogueDuringBreak, 900);
+    },
+    [triggerDialogueDuringBreak]
+  );
 
   // Particle pool for jetpack exhaust & TotM retro square shards
   const particlesRef = useRef<
@@ -612,16 +633,19 @@ export function FlyingMascotCompanion() {
   // 1. SSR-Safe Initialization
   // -------------------------------------------------------------------------
   useEffect(() => {
-    const defaultX = Math.max(20, window.innerWidth - 100);
-    const defaultY = Math.max(20, window.innerHeight - 150);
+    const isMobileInit = window.innerWidth < 768;
+    const defaultX = Math.max(20, window.innerWidth - (isMobileInit ? 84 : 100));
+    const defaultY = Math.max(20, window.innerHeight - (isMobileInit ? 140 : 95));
     posRef.current = { x: defaultX, y: defaultY };
     updateEdgeAwareness(defaultX, defaultY);
     setIsReady(true);
     lastTimeRef.current = performance.now();
 
     const handleResize = () => {
-      const maxX = Math.max(20, window.innerWidth - 80);
-      const maxY = Math.max(20, window.innerHeight - 90);
+      const isMob = window.innerWidth < 768;
+      const bottomMargin = isMob ? 140 : 95;
+      const maxX = Math.max(20, window.innerWidth - 84);
+      const maxY = Math.max(20, window.innerHeight - bottomMargin);
       posRef.current.x = Math.min(Math.max(20, posRef.current.x), maxX);
       posRef.current.y = Math.min(Math.max(20, posRef.current.y), maxY);
       updateEdgeAwareness(posRef.current.x, posRef.current.y);
@@ -742,7 +766,7 @@ export function FlyingMascotCompanion() {
       if (now - lastInspectTimeRef.current < 10000) return;
       if (
         isDraggingRef.current ||
-        isHUDOpen ||
+        isHUDOpenRef.current ||
         storeApi.getState().isSpeedRunActive ||
         storeApi.getState().isMinigameOpen ||
         storeApi.getState().isSolarTourActive ||
@@ -858,7 +882,7 @@ export function FlyingMascotCompanion() {
       document.removeEventListener("mouseover", handleComponentInspect);
       window.removeEventListener("mascot-inspect-component", handleCustomInspect);
     };
-  }, [isReady, storeApi]);
+  }, [isReady, storeApi, resetRoamToIdle]);
 
   // ── Close Command HUD on Outside Click ──
   useEffect(() => {
@@ -995,8 +1019,9 @@ export function FlyingMascotCompanion() {
 
       const pos = posRef.current;
       const vel = velRef.current;
-      const maxX = Math.max(20, window.innerWidth - 75);
-      const maxY = Math.max(20, window.innerHeight - 85);
+      const isMobView = window.innerWidth < 768;
+      const maxX = Math.max(20, window.innerWidth - 84);
+      const maxY = Math.max(20, window.innerHeight - (isMobView ? 140 : 95));
       const acrobat = acrobatRef.current;
       const hold = holdStateRef.current;
 
@@ -1458,7 +1483,7 @@ export function FlyingMascotCompanion() {
           const isProjectModalOpen = !!storeState.selectedProjectId;
           const isInterruptActive =
             isHoveredRef.current ||
-            isHUDOpen ||
+            isHUDOpenRef.current ||
             isDraggingRef.current ||
             hold.active ||
             acrobat.phase !== "none" ||
@@ -1482,9 +1507,9 @@ export function FlyingMascotCompanion() {
               // ── Inactivity Snooze Engine (35s idle) ───────────────
               if (
                 now - lastActiveTimeRef.current > 35000 &&
-                !isHUDOpen &&
-                !isSpeechBubbleVisible &&
-                !tourSpeech &&
+                !isHUDOpenRef.current &&
+                !isSpeechBubbleVisibleRef.current &&
+                !tourSpeechRef.current &&
                 !storeState.isSpeedRunActive &&
                 !storeState.isMinigameOpen &&
                 !storeState.isSolarTourActive &&
@@ -2089,7 +2114,7 @@ export function FlyingMascotCompanion() {
 
     animId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animId);
-  }, [isReady]);
+  }, [isReady, storeApi, setSelectedProjectId, resetRoamToIdle]);
 
   // Sync canvas size with window
   useEffect(() => {
@@ -2360,7 +2385,7 @@ export function FlyingMascotCompanion() {
         setMinigameOpen(true);
       }
     },
-    [setMinigameOpen]
+    [setMinigameOpen, resetRoamToIdle]
   );
 
   // Arm skip listener with 150ms buffer and capture window events
@@ -2696,10 +2721,13 @@ export function FlyingMascotCompanion() {
     }
   };
 
+  const handleMinigameExitCutsceneRef = useRef(handleMinigameExitCutscene);
+  handleMinigameExitCutsceneRef.current = handleMinigameExitCutscene;
+
   // Strictly gate Warp-Out Cutscene to true -> false transition of isMinigameOpen
   useEffect(() => {
     if (wasMinigameOpenRef.current && !isMinigameOpen) {
-      handleMinigameExitCutscene();
+      handleMinigameExitCutsceneRef.current();
     }
     wasMinigameOpenRef.current = isMinigameOpen;
   }, [isMinigameOpen]);
@@ -2748,14 +2776,16 @@ export function FlyingMascotCompanion() {
         </div>
       </div>
 
-      {/* ── Upgraded Canvas Cutscene Stage (Organic Fluid Portal + Physics Puke Gag) ─── */}
-      <MinigameCutsceneStage
-        phase={cutscenePhase}
-        portalPos={rickMortyPortalPos}
-        mascotPosRef={posRef}
-        quip={cutsceneQuip}
-        onSkip={skipCutscene}
-      />
+      {/* ── Upgraded Canvas Cutscene Stage (Lazy-loaded only during active cutscene) ─── */}
+      {cutscenePhase !== "none" && (
+        <MinigameCutsceneStage
+          phase={cutscenePhase}
+          portalPos={rickMortyPortalPos}
+          mascotPosRef={posRef}
+          quip={cutsceneQuip}
+          onSkip={skipCutscene}
+        />
+      )}
 
       {/* ── Floating Astronaut Hitbox & HUD Controller ─────────── */}
       <div
@@ -2821,14 +2851,18 @@ export function FlyingMascotCompanion() {
           }}
           onPointerEnter={() => setIsHovered(true)}
           onPointerLeave={() => setIsHovered(false)}
-          className={`absolute -top-2.5 -right-3 z-[100003] px-1.5 py-0.5 rounded-md border font-mono text-[9px] font-semibold tracking-[0.16em] shadow-[0_6px_16px_rgba(0,0,0,0.75)] transition-all duration-200 cursor-pointer minigame-cursor-native select-none opacity-100 scale-100 pointer-events-auto active:scale-95 ${
-            isHUDOpen
-              ? "bg-nebula-violet/30 text-white border-nebula-violet/70"
-              : "bg-[#070b17]/[0.96] text-nebula-lavender border-white/20 hover:border-nebula-violet/65 hover:text-white"
-          }`}
+          className="absolute -top-4 -right-4 z-[100003] min-w-[44px] min-h-[44px] flex items-center justify-center cursor-pointer minigame-cursor-native select-none pointer-events-auto group"
           aria-label="ARIA Menu"
         >
-          MENU
+          <span
+            className={`px-1.5 py-0.5 rounded-md border font-mono text-[9px] font-semibold tracking-[0.16em] shadow-[0_6px_16px_rgba(0,0,0,0.75)] transition-[color,background-color,border-color,transform] duration-200 group-active:scale-95 ${
+              isHUDOpen
+                ? "bg-nebula-violet/30 text-white border-nebula-violet/70"
+                : "bg-[#070b17]/[0.96] text-nebula-lavender border-white/20 group-hover:border-nebula-violet/65 group-hover:text-white"
+            }`}
+          >
+            MENU
+          </span>
         </button>
 
         {/* ── Interactive Mascot Speech Bubble (Direct Parent Attached - Sticks to ARIA) ── */}
@@ -2868,10 +2902,10 @@ export function FlyingMascotCompanion() {
         {tourSpeech && (
           <div
             data-tour-speech="true"
-            className={`absolute z-[100001] w-64 px-3.5 py-3 rounded-xl bg-[#070b17]/[0.96] border border-white/[0.13] shadow-[0_16px_40px_-10px_rgba(0,0,0,0.9),0_0_0_1px_rgba(251,191,36,0.18)] pointer-events-none duration-200 ${
+            className={`absolute z-[100001] w-64 px-3.5 py-3 rounded-xl bg-[#070b17]/[0.96] border border-white/[0.13] shadow-[0_16px_40px_-10px_rgba(0,0,0,0.9),0_0_0_1px_rgba(251,191,36,0.18)] pointer-events-none animate-modal-enter ${
               isNearTop
-                ? "top-full mt-3 animate-in fade-in slide-in-from-top-2"
-                : "bottom-full mb-3 animate-in fade-in slide-in-from-bottom-2"
+                ? "top-full mt-3"
+                : "bottom-full mb-3"
             } ${
               isNearLeft
                 ? "left-0"
@@ -2916,7 +2950,7 @@ export function FlyingMascotCompanion() {
             onPointerDown={(e) => e.stopPropagation()}
             onPointerUp={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className={`absolute w-56 rounded-xl border border-white/[0.13] bg-[#070b17]/[0.97] p-2 shadow-[0_20px_48px_-10px_rgba(0,0,0,0.92),0_0_0_1px_rgba(139,92,246,0.16)] flex flex-col gap-1 z-50 pointer-events-auto transition-all ${
+            className={`absolute w-56 rounded-xl border border-white/[0.13] bg-[#070b17]/[0.97] p-2 shadow-[0_20px_48px_-10px_rgba(0,0,0,0.92),0_0_0_1px_rgba(139,92,246,0.16)] flex flex-col gap-1 z-50 pointer-events-auto transition-[opacity,transform] ${
               isNearRight ? "right-full mr-3.5" : "left-full ml-3.5"
             } ${isNearBottom ? "bottom-0" : "top-0"}`}
           >
@@ -2948,7 +2982,7 @@ export function FlyingMascotCompanion() {
                   e.stopPropagation();
                   setIsHUDOpen(false);
                 }}
-                className="flex items-center justify-center w-5 h-5 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer minigame-cursor-native transition-colors"
+                className="flex items-center justify-center w-11 h-11 -mr-2 -my-2 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer minigame-cursor-native transition-colors"
                 aria-label="Close menu"
               >
                 <X className="w-3 h-3" />
@@ -2960,7 +2994,7 @@ export function FlyingMascotCompanion() {
               type="button"
               onClick={(e) => handleStartTour(e)}
               onPointerDown={(e) => e.stopPropagation()}
-              className="group flex items-center justify-between px-2.5 py-2 rounded-lg text-left text-slate-200 hover:text-white hover:bg-nebula-violet/15 border border-transparent hover:border-nebula-violet/35 transition-all active:scale-[0.98] cursor-pointer minigame-cursor-native"
+              className="group flex items-center justify-between min-h-[44px] px-2.5 py-2 rounded-lg text-left text-slate-200 hover:text-white hover:bg-nebula-violet/15 border border-transparent hover:border-nebula-violet/35 transition-[color,background-color,border-color,transform] active:scale-[0.98] cursor-pointer minigame-cursor-native"
             >
               <span className="flex items-center gap-2.5">
                 <Compass className="w-3.5 h-3.5 text-nebula-lavender group-hover:text-white transition-colors" />
@@ -2969,14 +3003,14 @@ export function FlyingMascotCompanion() {
                   <span className="font-sans text-[10px] text-slate-400 leading-tight">Guided 3D orbit tour</span>
                 </span>
               </span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-nebula-lavender group-hover:translate-x-0.5 transition-all" />
+              <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-nebula-lavender group-hover:translate-x-0.5 transition-[color,transform]" />
             </button>
 
             <button
               type="button"
               onClick={(e) => handleOpenAIChat(e)}
               onPointerDown={(e) => e.stopPropagation()}
-              className="group flex items-center justify-between px-2.5 py-2 rounded-lg text-left text-slate-200 hover:text-white hover:bg-white/[0.06] border border-transparent hover:border-white/[0.12] transition-all active:scale-[0.98] cursor-pointer minigame-cursor-native"
+              className="group flex items-center justify-between min-h-[44px] px-2.5 py-2 rounded-lg text-left text-slate-200 hover:text-white hover:bg-white/[0.06] border border-transparent hover:border-white/[0.12] transition-[color,background-color,border-color,transform] active:scale-[0.98] cursor-pointer minigame-cursor-native"
             >
               <span className="flex items-center gap-2.5">
                 <MessageSquare className="w-3.5 h-3.5 text-nebula-lavender group-hover:text-white transition-colors" />
@@ -2985,7 +3019,7 @@ export function FlyingMascotCompanion() {
                   <span className="font-sans text-[10px] text-slate-400 leading-tight">Chat about projects</span>
                 </span>
               </span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+              <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-white group-hover:translate-x-0.5 transition-[color,transform]" />
             </button>
 
             <button
@@ -2994,7 +3028,7 @@ export function FlyingMascotCompanion() {
               type="button"
               onClick={(e) => handleOpenMinigame(e)}
               onPointerDown={(e) => e.stopPropagation()}
-              className="group flex items-center justify-between px-2.5 py-2 rounded-lg text-left text-slate-200 hover:text-starlight-gold hover:bg-starlight-gold/10 border border-transparent hover:border-starlight-gold/30 transition-all active:scale-[0.98] cursor-pointer minigame-cursor-native"
+              className="group flex items-center justify-between min-h-[44px] px-2.5 py-2 rounded-lg text-left text-slate-200 hover:text-starlight-gold hover:bg-starlight-gold/10 border border-transparent hover:border-starlight-gold/30 transition-[color,background-color,border-color,transform] active:scale-[0.98] cursor-pointer minigame-cursor-native"
             >
               <span className="flex items-center gap-2.5">
                 <Gamepad2 className="w-3.5 h-3.5 text-starlight-gold transition-colors" />
@@ -3003,7 +3037,7 @@ export function FlyingMascotCompanion() {
                   <span className="font-sans text-[10px] text-slate-400 leading-tight">Starfall Overdrive shooter</span>
                 </span>
               </span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-starlight-gold group-hover:translate-x-0.5 transition-all" />
+              <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-starlight-gold group-hover:translate-x-0.5 transition-[color,transform]" />
             </button>
           </div>
         )}

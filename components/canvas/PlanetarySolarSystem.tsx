@@ -19,7 +19,7 @@
  */
 
 import React, { useRef, useMemo, useEffect, useState, useCallback } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { ALL_PROJECTS } from "@/lib/projects";
@@ -323,17 +323,12 @@ function createEclipticDustGeometry(count: number): THREE.BufferGeometry {
   return geom;
 }
 
-// Detect software WebGL once (never from user agent)
-function detectSoftwareWebGL(): boolean {
-  if (typeof document === "undefined") return false;
+// Inspect an existing WebGL context for software renderers (avoids creating a throwaway probe context)
+function isSoftwareWebGLContext(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
   try {
-    const probe = document.createElement("canvas");
-    const gl = probe.getContext("webgl2") || probe.getContext("webgl");
-    if (!gl) return true;
     const ext = gl.getExtension("WEBGL_debug_renderer_info");
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    const gpu = String(gl.getParameter(param) ?? "");
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
     return false;
@@ -346,6 +341,7 @@ function detectSoftwareWebGL(): boolean {
 
 interface SolarSceneProps {
   speedMultiplier: number;
+  isSoftwareGl: boolean;
   hoveredHubRef: React.MutableRefObject<string | null>;
   hoveredProjectRef: React.MutableRefObject<string | null>;
   setHoveredHubId: (id: string | null) => void;
@@ -356,6 +352,7 @@ interface SolarSceneProps {
 
 const SolarScene = React.memo(function SolarScene({
   speedMultiplier,
+  isSoftwareGl,
   hoveredHubRef,
   hoveredProjectRef,
   setHoveredHubId,
@@ -363,6 +360,7 @@ const SolarScene = React.memo(function SolarScene({
   onSelectProject,
   labelRefs,
 }: SolarSceneProps) {
+  const { gl, scene, camera } = useThree();
   const sunGroupRef = useRef<THREE.Group>(null);
   const coronaMeshRef = useRef<THREE.Mesh>(null);
   const solarHaloRef = useRef<THREE.Mesh>(null);
@@ -641,8 +639,8 @@ const SolarScene = React.memo(function SolarScene({
         sx: 0,
         sy: 0,
         ndcZ: 0,
-        halfW: Math.max(44, hub.name.length * 4.9 + 12),
-        halfH: 13,
+        halfW: Math.max(48, hub.name.length * 4.9 + 16),
+        halfH: 15,
         priority: 2,
         edgeAlpha: 0,
         targetAlpha: 0,
@@ -660,8 +658,8 @@ const SolarScene = React.memo(function SolarScene({
         sx: 0,
         sy: 0,
         ndcZ: 0,
-        halfW: Math.max(44, moon.name.length * 3.8 + 14),
-        halfH: 14,
+        halfW: Math.max(48, moon.name.length * 4.0 + 18),
+        halfH: 20,
         priority: 1,
         edgeAlpha: 0,
         targetAlpha: 0,
@@ -728,6 +726,66 @@ const SolarScene = React.memo(function SolarScene({
     };
   }, [sharedResources, topicOrbitLines, moonOrbitLinesByHub]);
 
+  // Pre-compile all mounted GLSL programs asynchronously after SolarScene meshes exist in scene
+  useEffect(() => {
+    const markSolarReady = () => {
+      if (!flightTelemetry.solarReady) {
+        flightTelemetry.solarReady = true;
+        window.dispatchEvent(new CustomEvent("solar-system-ready"));
+      }
+    };
+
+    if (isSoftwareGl) {
+      markSolarReady();
+      return;
+    }
+
+    let cancelled = false;
+    let cancelIdle: (() => void) | null = null;
+
+    const runCompile = () => {
+      cancelIdle = null;
+      if (cancelled) return;
+      if (typeof gl.compileAsync === "function") {
+        void gl
+          .compileAsync(scene, camera)
+          .then(() => {
+            if (!cancelled) {
+              // Single off-screen warmup draw uploads VBOs, textures/mipmaps & D3D11 PSOs
+              gl.render(scene, camera);
+              markSolarReady();
+            }
+          })
+          .catch(() => {
+            // Safe to ignore if WebGL context is lost or unmounted mid-compile
+            markSolarReady();
+          });
+      } else {
+        gl.compile(scene, camera);
+        gl.render(scene, camera);
+        markSolarReady();
+      }
+    };
+
+    if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+      const id = (
+        window as Window & {
+          requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number;
+        }
+      ).requestIdleCallback(runCompile, { timeout: 150 });
+      cancelIdle = () =>
+        (window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(id);
+    } else {
+      const id = globalThis.setTimeout(runCompile, 16);
+      cancelIdle = () => globalThis.clearTimeout(id);
+    }
+
+    return () => {
+      cancelled = true;
+      cancelIdle?.();
+    };
+  }, [gl, scene, camera, isSoftwareGl]);
+
   // Single consolidated, zero-allocation frame loop for the 3D scene AND GPU-only label projection
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -747,16 +805,26 @@ const SolarScene = React.memo(function SolarScene({
 
     const { candidates, candidateByKey, smoothByKey, planetOccluders } = labelLayoutPool;
 
+    const isCompact = size.width < 640;
+    const fovRad = ((camera as THREE.PerspectiveCamera).fov ?? 46) * (Math.PI / 180);
+    const tanHalfFov = Math.tan(fovRad * 0.5);
+    const sidePad = isCompact ? 6 : 24;
+    const sideRamp = isCompact ? 18 : 36;
+
     const updateCandidateProjection = (
       key: string,
       wx: number,
       wy: number,
       wz: number,
       basePriority: number,
-      isHovered: boolean
+      isHovered: boolean,
+      halfWVal: number,
+      halfHVal: number
     ) => {
       const c = candidateByKey[key];
       if (!c) return;
+      c.halfW = halfWVal;
+      c.halfH = halfHVal;
       _projVec.set(wx, wy, wz).project(camera);
       if (_projVec.z > 1.0 || _projVec.z < -1.0) {
         c.edgeAlpha = 0;
@@ -767,13 +835,15 @@ const SolarScene = React.memo(function SolarScene({
       const sy = (1.0 - _projVec.y) * halfH;
 
       // Smoothly fade projected labels before they collide with top header or bottom footer chrome
-      const topFade = Math.min(Math.max((sy - 88) / 38, 0), 1);
-      const bottomFade = Math.min(Math.max((size.height - 64 - sy) / 36, 0), 1);
+      const topFade = Math.min(Math.max((sy - (isCompact ? 76 : 88)) / 32, 0), 1);
+      const bottomFade = Math.min(Math.max((size.height - (isCompact ? 116 : 64) - sy) / 30, 0), 1);
       const sideFade = Math.min(
-        Math.min(Math.max((sx - 24) / 36, 0), 1),
-        Math.min(Math.max((size.width - 24 - sx) / 36, 0), 1)
+        Math.min(Math.max((sx + sidePad) / sideRamp, 0), 1),
+        Math.min(Math.max((size.width + sidePad - sx) / sideRamp, 0), 1)
       );
-      c.sx = sx;
+      const minX = halfWVal + 8;
+      const maxX = size.width - halfWVal - 8;
+      c.sx = minX <= maxX ? Math.min(Math.max(sx, minX), maxX) : halfW;
       c.sy = sy;
       c.ndcZ = _projVec.z;
       c.priority = isHovered ? 3 : basePriority;
@@ -859,14 +929,30 @@ const SolarScene = React.memo(function SolarScene({
       topicOrbit.uniforms.u_baseOpacity.value += (targetBaseOp - topicOrbit.uniforms.u_baseOpacity.value) * damp;
       topicOrbit.uniforms.u_wakeBoost.value += (targetWake - topicOrbit.uniforms.u_wakeBoost.value) * damp;
 
-      // Record planet body screen disc for moon label occlusion
+      // Record perspective-accurate planet body screen disc for moon label occlusion
       _projVec.set(px, 0, pz).project(camera);
+      const dxC = px - camera.position.x;
+      const dyC = -camera.position.y;
+      const dzC = pz - camera.position.z;
+      const planetDist = Math.max(Math.sqrt(dxC * dxC + dyC * dyC + dzC * dzC), 1);
       planetOccluders[i].sx = (_projVec.x + 1.0) * halfW;
       planetOccluders[i].sy = (1.0 - _projVec.y) * halfH;
       planetOccluders[i].ndcZ = _projVec.z;
-      planetOccluders[i].radiusPx = hub.radius * 46;
+      planetOccluders[i].radiusPx = Math.min(
+        46,
+        Math.max(8, (hub.radius * 1.15 * halfH) / (planetDist * tanHalfFov))
+      );
 
-      updateCandidateProjection(`hub:${hub.id}`, px, hub.radius + 0.72, pz, 2, isHubHovered);
+      updateCandidateProjection(
+        `hub:${hub.id}`,
+        px,
+        hub.radius + 0.72,
+        pz,
+        2,
+        isHubHovered,
+        isCompact ? Math.max(30, hub.name.length * 3.4 + 8) : Math.max(48, hub.name.length * 4.9 + 16),
+        isCompact ? 12 : 15
+      );
 
       const moons = MOONS_BY_HUB[hub.id];
       const moonOrbits = moonOrbitLinesByHub[hub.id];
@@ -905,12 +991,34 @@ const SolarScene = React.memo(function SolarScene({
         mOrbit.uniforms.u_baseOpacity.value += (targetMBaseOp - mOrbit.uniforms.u_baseOpacity.value) * damp;
         mOrbit.uniforms.u_wakeBoost.value += (targetMWake - mOrbit.uniforms.u_wakeBoost.value) * damp;
 
-        updateCandidateProjection(`moon:${moon.id}`, mx, ly + moon.radius + 0.34, mz, 1, isMoonHovered);
+        updateCandidateProjection(
+          `moon:${moon.id}`,
+          mx,
+          ly + moon.radius + 0.34,
+          mz,
+          1,
+          isMoonHovered,
+          isCompact ? Math.max(34, moon.name.length * 3.3 + 12) : Math.max(48, moon.name.length * 4.0 + 18),
+          isCompact ? 22 : 20
+        );
       }
     }
 
     // 3. Resolve label occlusion & overlapping collisions, then apply damped DOM transforms
-    computeLabelVisibility(candidates, sunSx, sunSy, 72, sunNdcZ, planetOccluders);
+    const sunDist = Math.max(camera.position.length(), 1);
+    const sunOcclusionRadiusPx = Math.min(
+      72,
+      Math.max(16, (1.55 * halfH) / (sunDist * tanHalfFov))
+    );
+    computeLabelVisibility(
+      candidates,
+      sunSx,
+      sunSy,
+      sunOcclusionRadiusPx,
+      sunNdcZ,
+      planetOccluders,
+      isCompact
+    );
 
     for (let i = 0; i < candidates.length; i++) {
       const c = candidates[i];
@@ -918,6 +1026,15 @@ const SolarScene = React.memo(function SolarScene({
       if (!el) continue;
 
       const smooth = smoothByKey[c.key];
+      if (c.targetAlpha <= 0.05) {
+        smooth.alpha = 0;
+        if (el.style.visibility !== "hidden") el.style.visibility = "hidden";
+        continue;
+      }
+      if (smooth.alpha <= 0.02) {
+        // Snap offsetY on appear so label never sweeps across a neighbor mid-transition
+        smooth.offsetY = c.offsetY;
+      }
       smooth.alpha += (c.targetAlpha - smooth.alpha) * damp;
       smooth.offsetY += (c.offsetY - smooth.offsetY) * damp;
 
@@ -1177,7 +1294,7 @@ function TourCameraOrchestrator({
 
       // Announce premier projects sequentially across the four orbital quadrants
       const quad = Math.floor(((thetaRef.current % (Math.PI * 2)) / (Math.PI * 2)) * 4);
-      const premierProjects = ["shadowos", "local-llm", "projectparrot", "zerotrust"];
+      const premierProjects = ["shadowos", "local-llm", "projectparrot", "zerotrust-finance"];
       const activeProjId = premierProjects[quad];
 
       if (activeProjId && activeProjId !== lastProjectAnnounced.current) {
@@ -1218,12 +1335,14 @@ function ScrollApproachCamera({
       ? 1
       : 1 - Math.pow(1 - Math.min(Math.max(rawApproach, 0), 1), 3);
 
-    // Aspect-aware framing so outer planets stay fully visible on narrower / split-screen windows
+    // Aspect-aware framing so outer planets stay fully visible on narrower / portrait windows
     const aspect = state.viewport.aspect || 1.6;
-    const aspectBoost = aspect < 1.38 ? Math.min(1.38 / Math.max(aspect, 0.72), 1.65) : 1.0;
+    const aspectBoost = aspect < 1.5 ? Math.min(1.5 / Math.max(aspect, 0.42), 3.25) : 1.0;
 
     // Continuous single-camera Z-axis flight straight out of deep space into balanced orbital vantage
-    const targetZ = THREE.MathUtils.lerp(64.0, 25.5 * aspectBoost, t);
+    const endZ = 25.5 * aspectBoost;
+    const startZ = Math.max(68.0, endZ + 12.0);
+    const targetZ = THREE.MathUtils.lerp(startZ, endZ, t);
     const targetY = THREE.MathUtils.lerp(20.0, 6.4 * (0.85 + 0.15 * aspectBoost), t);
 
     // Subtle cursor gimbal & flight bank matching the unified 3D world camera
@@ -1266,7 +1385,7 @@ export function PlanetarySolarSystem({
 }: PlanetarySolarSystemProps) {
   const [hoveredHubId, setHoveredHubId] = useState<string | null>(null);
   const [hoveredProjectId, setHoveredProjectId] = useState<string | null>(null);
-  const [isSoftwareGl] = useState<boolean>(() => detectSoftwareWebGL());
+  const [isSoftwareGl, setIsSoftwareGl] = useState<boolean>(false);
   const [isContextLost, setIsContextLost] = useState(false);
 
   const hoveredHubRef = useRef<string | null>(null);
@@ -1274,6 +1393,7 @@ export function PlanetarySolarSystem({
   const labelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const onSelectProjectRef = useRef(onSelectProject);
   const canvasDomRef = useRef<HTMLCanvasElement | null>(null);
+  const contextCleanupRef = useRef<(() => void) | null>(null);
 
   hoveredHubRef.current = hoveredHubId;
   hoveredProjectRef.current = hoveredProjectId;
@@ -1331,8 +1451,8 @@ export function PlanetarySolarSystem({
 
   useEffect(() => {
     return () => {
-      const dom = canvasDomRef.current;
-      if (!dom) return;
+      contextCleanupRef.current?.();
+      contextCleanupRef.current = null;
       canvasDomRef.current = null;
     };
   }, []);
@@ -1354,7 +1474,7 @@ export function PlanetarySolarSystem({
       {/* 360 Tour Active HUD Indicator (Aligned to top-right control slot) */}
       {isSolarTourActive && (
         <div className="pointer-events-none absolute inset-x-0 top-0 z-30 w-full max-w-[1440px] mx-auto px-6 sm:px-10 lg:px-14 pt-6 sm:pt-8 flex justify-end">
-          <div className="pointer-events-auto inline-flex items-center gap-4 min-h-[40px] border-b border-starlight-gold/75 animate-fade-in">
+          <div className="pointer-events-auto inline-flex items-center gap-4 min-h-[44px] border-b border-starlight-gold/75 animate-fade-enter">
             <span className="font-mono text-xs font-medium tracking-wide text-starlight-gold whitespace-nowrap drop-shadow-[0_1px_8px_rgba(0,0,0,0.95)]">
               360° Orbit
               {activeTourProject ? ` · ${activeTourProject.name}` : ""}
@@ -1365,7 +1485,7 @@ export function PlanetarySolarSystem({
                 e.stopPropagation();
                 stopSolarTour();
               }}
-              className="font-mono text-xs text-slate-300 hover:text-white underline underline-offset-4 decoration-white/30 hover:decoration-rose-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-2 font-mono text-xs text-slate-300 hover:text-white underline underline-offset-4 decoration-white/30 hover:decoration-rose-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               Exit
             </button>
@@ -1376,7 +1496,7 @@ export function PlanetarySolarSystem({
       <Canvas
         frameloop={shouldRenderFrames ? "always" : "never"}
         dpr={isSoftwareGl ? 1 : [1, 1.5]}
-        camera={{ position: [0, 20, 64], fov: 46 }}
+        camera={{ position: [0, 20, 68], fov: 46 }}
         gl={{
           antialias: !isSoftwareGl,
           alpha: true,
@@ -1385,19 +1505,26 @@ export function PlanetarySolarSystem({
           toneMappingExposure: 1.06,
           outputColorSpace: THREE.SRGBColorSpace,
         }}
-        onCreated={({ gl, scene, camera }) => {
+        onCreated={({ gl }) => {
+          contextCleanupRef.current?.();
+          if (isSoftwareWebGLContext(gl.getContext())) {
+            setIsSoftwareGl(true);
+          }
           const dom = gl.domElement;
           canvasDomRef.current = dom;
-          dom.addEventListener("webglcontextlost", (e) => {
+          const handleContextLost = (e: Event) => {
             e.preventDefault();
             setIsContextLost(true);
-          });
-          dom.addEventListener("webglcontextrestored", () => {
+          };
+          const handleContextRestored = () => {
             setIsContextLost(false);
-          });
-          if (!isSoftwareGl) {
-            gl.compile(scene, camera);
-          }
+          };
+          dom.addEventListener("webglcontextlost", handleContextLost);
+          dom.addEventListener("webglcontextrestored", handleContextRestored);
+          contextCleanupRef.current = () => {
+            dom.removeEventListener("webglcontextlost", handleContextLost);
+            dom.removeEventListener("webglcontextrestored", handleContextRestored);
+          };
         }}
       >
         <OrbitControls
@@ -1408,7 +1535,7 @@ export function PlanetarySolarSystem({
           enableZoom={isInteractive}
           enableDamping={!isSoftwareGl}
           minDistance={7}
-          maxDistance={52}
+          maxDistance={100}
           minPolarAngle={0.05}
           maxPolarAngle={Math.PI * 0.95}
           dampingFactor={0.06}
@@ -1422,6 +1549,7 @@ export function PlanetarySolarSystem({
         <TourCameraOrchestrator isTourActive={isSolarTourActive} />
         <SolarScene
           speedMultiplier={speedMultiplier}
+          isSoftwareGl={isSoftwareGl}
           hoveredHubRef={hoveredHubRef}
           hoveredProjectRef={hoveredProjectRef}
           setHoveredHubId={setHoveredHubId}
@@ -1443,7 +1571,7 @@ export function PlanetarySolarSystem({
               className="absolute left-0 top-0 z-[15] will-change-transform [contain:layout_style]"
             >
               <span
-                className="inline-block font-mono text-[10px] font-semibold uppercase tracking-[0.2em] pb-0.5 border-b whitespace-nowrap pointer-events-none transition-colors duration-150"
+                className="inline-block font-mono text-[10px] max-sm:text-[9px] font-semibold uppercase tracking-[0.2em] max-sm:tracking-[0.1em] bg-[#030712]/75 px-1.5 max-sm:px-1 py-0.5 rounded pb-0.5 border-b whitespace-nowrap pointer-events-none transition-colors duration-150"
                 style={{
                   color: isHubHovered ? "#ffffff" : "#f1f5f9",
                   borderColor: isHubHovered ? hub.colorHex : `${hub.colorHex}78`,
@@ -1486,11 +1614,11 @@ export function PlanetarySolarSystem({
                 className={`${
                   isInteractive
                     ? "pointer-events-auto cursor-pointer opacity-100"
-                    : "pointer-events-none opacity-80"
-                } inline-flex items-center gap-1 px-2 py-1 min-h-[28px] font-sans text-[11px] font-medium tracking-wide whitespace-nowrap border-b transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60`}
+                    : "pointer-events-none opacity-95"
+                } inline-flex items-center justify-center gap-1 bg-[#030712]/85 px-2.5 max-sm:px-2 py-1.5 min-h-[36px] max-sm:min-h-[44px] max-sm:min-w-[44px] rounded-md border font-sans text-[11px] max-sm:text-[10px] font-medium tracking-wide whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60`}
                 style={{
-                  color: isMoonHovered ? "#ffffff" : "#cbd5e1",
-                  borderColor: isMoonHovered ? hub.colorHex : "transparent",
+                  color: isMoonHovered ? "#ffffff" : "#f1f5f9",
+                  borderColor: isMoonHovered ? hub.colorHex : "rgba(255, 255, 255, 0.15)",
                   textShadow:
                     "0 1px 8px rgba(2, 6, 23, 0.98), 0 0 14px rgba(2, 6, 23, 0.92)",
                 }}

@@ -94,6 +94,29 @@ function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
+const singularityHaloCache: Record<string, HTMLCanvasElement | null> = {};
+
+function getSingularityHaloSprite(isPhase2: boolean): HTMLCanvasElement | null {
+  const key = isPhase2 ? "p2" : "p1";
+  if (key in singularityHaloCache) return singularityHaloCache[key];
+  if (typeof document === "undefined") return null;
+  const r = 56;
+  const off = document.createElement("canvas");
+  off.width = r * 2;
+  off.height = r * 2;
+  const octx = off.getContext("2d");
+  if (!octx) return null;
+  const grad = octx.createRadialGradient(r, r, 14, r, r, r);
+  grad.addColorStop(0, "rgba(0,0,0,0.95)");
+  grad.addColorStop(0.45, isPhase2 ? "rgba(244,63,94,0.6)" : "rgba(139,92,246,0.55)");
+  grad.addColorStop(0.75, isPhase2 ? "rgba(251,146,60,0.28)" : "rgba(251,191,36,0.22)");
+  grad.addColorStop(1, "rgba(3,7,18,0)");
+  octx.fillStyle = grad;
+  octx.fillRect(0, 0, r * 2, r * 2);
+  singularityHaloCache[key] = off;
+  return off;
+}
+
 // Helper to draw pixel-grid rectangles cleanly on the 32x32 ARIA Cadet grid centered at (16, 16)
 function pxRect(
   ctx: CanvasRenderingContext2D,
@@ -1147,16 +1170,11 @@ export function drawBossCharacter(
     ctx.stroke();
   } else {
     // ── BOSS 3: SINGULARITY SOVEREIGN (Event Horizon + Orbiting Obsidian Crown) ──
-    // Accretion lensing halo
-    const haloGrad = ctx.createRadialGradient(0, 0, 14, 0, 0, 56);
-    haloGrad.addColorStop(0, "rgba(0,0,0,0.95)");
-    haloGrad.addColorStop(0.45, isPhase2 ? "rgba(244,63,94,0.6)" : "rgba(139,92,246,0.55)");
-    haloGrad.addColorStop(0.75, isPhase2 ? "rgba(251,146,60,0.28)" : "rgba(251,191,36,0.22)");
-    haloGrad.addColorStop(1, "rgba(3,7,18,0)");
-    ctx.fillStyle = haloGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, 56, 0, Math.PI * 2);
-    ctx.fill();
+    // Accretion lensing halo (cached offscreen sprite, zero per-frame gradient allocs)
+    const haloSprite = getSingularityHaloSprite(isPhase2);
+    if (haloSprite) {
+      ctx.drawImage(haloSprite, -56, -56);
+    }
 
     // Orbiting jagged obsidian crown monoliths
     for (let k = 0; k < 6; k++) {

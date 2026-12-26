@@ -181,17 +181,32 @@ const ALL_CATEGORIES: ProjectCategory[] = [
  *   store.camera.y  →  panY  (world Z axis via targetLookAt.set(panX, 0, panY))
  *   store.camera.z  →  (unused)
  *
- * Node world positions: Hexagonal perimeter (shadowos, local-llm, projectparrot, zerotrust, aela-security, dryaf)
+ * Node world positions: All 12 canonical project IDs matching lib/projects.ts
  * So {x: worldX, y: worldZ} to correctly focus the camera on each node.
  */
 const NODE_POSITIONS: Record<string, CameraCoordinates> = {
-  shadowos:        { x: -3.5, y:  2.0, z: 0 },
-  "local-llm":     { x:  0.0, y:  3.5, z: 0 },
-  projectparrot:   { x:  3.5, y:  2.0, z: 0 },
-  zerotrust:       { x:  3.5, y: -2.0, z: 0 },
-  "aela-security": { x:  0.0, y: -3.5, z: 0 },
-  dryaf:           { x: -3.5, y: -2.0, z: 0 },
+  shadowos:            { x: -3.5, y:  2.0, z: 0 },
+  "local-llm":         { x:  0.0, y:  3.5, z: 0 },
+  "aela-security":     { x:  0.0, y: -3.5, z: 0 },
+  projectparrot:       { x:  3.5, y:  2.0, z: 0 },
+  dryaf:               { x: -3.5, y: -2.0, z: 0 },
+  "zerotrust-finance": { x:  3.5, y: -2.0, z: 0 },
+  teachercopilot:      { x:  2.5, y:  3.0, z: 0 },
+  parleylab:           { x: -3.0, y:  3.0, z: 0 },
+  "mrz-read":          { x: -2.5, y: -3.0, z: 0 },
+  "mpmc-project":      { x:  3.0, y: -3.0, z: 0 },
+  privguardweb:        { x:  2.0, y: -3.5, z: 0 },
+  civicguard:          { x: -3.0, y: -3.0, z: 0 },
 };
+
+function readInitialMuteState(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem("portfolio_audio_muted") === "true";
+  } catch {
+    return false;
+  }
+}
 
 export const DEFAULT_PORTFOLIO_STATE: PortfolioState = {
   mode: "idle",
@@ -211,7 +226,7 @@ export const DEFAULT_PORTFOLIO_STATE: PortfolioState = {
   isMinigameOpen: false,
   lastMinigameResult: null,
   isFlythroughActive: false,
-  isAudioMuted: typeof window !== "undefined" ? localStorage.getItem("portfolio_audio_muted") === "true" : false,
+  isAudioMuted: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -230,6 +245,7 @@ export function createPortfolioStore(
     // Merge defaults with any server-supplied initial state
     ...DEFAULT_PORTFOLIO_STATE,
     ...initialState,
+    isAudioMuted: initialState.isAudioMuted ?? readInitialMuteState(),
     // Spread nested camera correctly
     camera: {
       ...DEFAULT_PORTFOLIO_STATE.camera,

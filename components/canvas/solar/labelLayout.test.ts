@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeLabelVisibility, type LabelCandidate } from "./labelLayout";
+import { computeLabelVisibility, type LabelCandidate } from "./labelLayout.ts";
 
 function makeLabel(overrides: Partial<LabelCandidate>): LabelCandidate {
   return {
@@ -62,4 +62,29 @@ test("unresolved multi-label pileup hides lower-priority moon completely without
   computeLabelVisibility(list, 200, 200, 60, 0.4);
 
   assert.equal(trappedMoon.targetAlpha, 0);
+});
+
+test("occluded moon behind sun or planet snaps cleanly to zero without mid-fade ghosting", () => {
+  const edgeMoon = makeLabel({ key: "moon:near-sun", sx: 755, sy: 450, ndcZ: 0.6, priority: 1 });
+  const behindPlanet = makeLabel({ key: "moon:behind-planet", sx: 310, sy: 300, ndcZ: 0.7, priority: 1 });
+  const list = [edgeMoon, behindPlanet];
+
+  computeLabelVisibility(list, 720, 450, 75, 0.4, [
+    { sx: 300, sy: 300, radiusPx: 28, ndcZ: 0.5 },
+  ]);
+
+  assert.equal(edgeMoon.targetAlpha, 0);
+  assert.equal(behindPlanet.targetAlpha, 0);
+});
+
+test("colliding moon tries opposite stagger direction when preferred side is blocked", () => {
+  const hub = makeLabel({ key: "hub:ai", sx: 500, sy: 400, priority: 2, halfW: 55, halfH: 12 });
+  const belowBlocker = makeLabel({ key: "hub:below", sx: 500, sy: 432, priority: 2, halfW: 55, halfH: 12 });
+  const moon = makeLabel({ key: "moon:colibri", sx: 500, sy: 404, priority: 1, halfW: 50, halfH: 18 });
+  const list = [moon, belowBlocker, hub];
+
+  computeLabelVisibility(list, 100, 100, 40, 0.4);
+
+  assert.equal(moon.targetAlpha, 1);
+  assert.ok(moon.offsetY < -20, `expected upward stagger, got offsetY=${moon.offsetY}`);
 });

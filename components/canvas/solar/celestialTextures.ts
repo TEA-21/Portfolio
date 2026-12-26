@@ -20,10 +20,13 @@ export interface MoonAtlasBundle {
   dispose: () => void;
 }
 
-const TILE_W = 512;
-const TILE_H = 256;
+const TILE_W = 256;
+const TILE_H = 128;
+const TILE_SCALE = TILE_W / 512;
 const NUM_BIOMES = 4;
 const ATLAS_H = TILE_H * NUM_BIOMES;
+
+let cachedAtlasData: { albedo: Uint8Array; normal: Uint8Array } | null = null;
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -188,9 +191,10 @@ function generateLunarBasaltBand(albedoOut: Uint8Array, normalOut: Uint8Array): 
   const rand = createRng(42197);
   for (let i = 0; i < 125; i++) {
     const cx = rand() * TILE_W;
-    const cy = 14 + rand() * (TILE_H - 28);
+    const cy = 14 * TILE_SCALE + rand() * (TILE_H - 28 * TILE_SCALE);
     const isMajor = i < 14;
-    const r = isMajor ? 14 + rand() * 20 : i < 48 ? 6 + rand() * 9 : 2.5 + rand() * 4.5;
+    const r =
+      (isMajor ? 14 + rand() * 20 : i < 48 ? 6 + rand() * 9 : 2.5 + rand() * 4.5) * TILE_SCALE;
     const depth = isMajor ? 0.24 : 0.12 + rand() * 0.08;
     const rimH = depth * 0.44;
     const outerR = r * 1.55;
@@ -380,8 +384,8 @@ function generateVolcanicIoBand(albedoOut: Uint8Array, normalOut: Uint8Array): v
   const rand = createRng(99317);
   for (let i = 0; i < 24; i++) {
     const cx = rand() * TILE_W;
-    const cy = 18 + rand() * (TILE_H - 36);
-    const r = 5 + rand() * 11;
+    const cy = 18 * TILE_SCALE + rand() * (TILE_H - 36 * TILE_SCALE);
+    const r = (5 + rand() * 11) * TILE_SCALE;
     const outerR = r * 2.1;
     const isActive = i < 13;
 
@@ -492,13 +496,23 @@ function generateHazyTitanBand(albedoOut: Uint8Array, normalOut: Uint8Array): vo
 }
 
 export function createMoonBiomeAtlas(): MoonAtlasBundle {
-  const albedoData = new Uint8Array(TILE_W * ATLAS_H * 4);
-  const normalData = new Uint8Array(TILE_W * ATLAS_H * 4);
+  const byteLen = TILE_W * ATLAS_H * 4;
+  const albedoData = cachedAtlasData ? cachedAtlasData.albedo : new Uint8Array(byteLen);
+  const normalData = cachedAtlasData ? cachedAtlasData.normal : new Uint8Array(byteLen);
 
-  generateLunarBasaltBand(albedoData, normalData);
-  generateCryoIceBand(albedoData, normalData);
-  generateVolcanicIoBand(albedoData, normalData);
-  generateHazyTitanBand(albedoData, normalData);
+  if (!cachedAtlasData) {
+    // Neutral placeholder texels so moons render cleanly while bands bake across idle slices
+    for (let i = 0; i < byteLen; i += 4) {
+      albedoData[i] = 132;
+      albedoData[i + 1] = 138;
+      albedoData[i + 2] = 152;
+      albedoData[i + 3] = 0;
+      normalData[i] = 128;
+      normalData[i + 1] = 128;
+      normalData[i + 2] = 255;
+      normalData[i + 3] = 64;
+    }
+  }
 
   const albedoAtlas = new THREE.DataTexture(albedoData, TILE_W, ATLAS_H, THREE.RGBAFormat);
   albedoAtlas.colorSpace = THREE.SRGBColorSpace;
@@ -522,10 +536,57 @@ export function createMoonBiomeAtlas(): MoonAtlasBundle {
   normalAtlas.anisotropy = 4;
   normalAtlas.needsUpdate = true;
 
+  let disposed = false;
+  let cancelPending: (() => void) | null = null;
+
+  if (!cachedAtlasData) {
+    const generators = [
+      generateLunarBasaltBand,
+      generateCryoIceBand,
+      generateVolcanicIoBand,
+      generateHazyTitanBand,
+    ];
+    let step = 0;
+
+    const scheduleNext = (fn: () => void) => {
+      if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+        const id = (
+          window as Window & {
+            requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number;
+          }
+        ).requestIdleCallback(fn, { timeout: 200 });
+        cancelPending = () =>
+          (window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(id);
+      } else {
+        const id = setTimeout(fn, 0);
+        cancelPending = () => clearTimeout(id);
+      }
+    };
+
+    const runStep = () => {
+      cancelPending = null;
+      if (disposed) return;
+      generators[step](albedoData, normalData);
+      step += 1;
+      albedoAtlas.needsUpdate = true;
+      normalAtlas.needsUpdate = true;
+      if (step < generators.length) {
+        scheduleNext(runStep);
+      } else {
+        cachedAtlasData = { albedo: albedoData, normal: normalData };
+      }
+    };
+
+    scheduleNext(runStep);
+  }
+
   return {
     albedoAtlas,
     normalAtlas,
     dispose: () => {
+      disposed = true;
+      cancelPending?.();
+      cancelPending = null;
       albedoAtlas.dispose();
       normalAtlas.dispose();
     },

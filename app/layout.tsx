@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import { PortfolioStoreProvider } from "@/lib/store";
 import { HUDLayer } from "@/components/ui/HUDLayer";
 import { CosmicBackground } from "@/components/canvas/CosmicBackground";
+import { CosmicPreloader } from "@/components/ui/CosmicPreloader";
 import "./globals.css";
 
 const inter = Inter({
@@ -22,13 +23,13 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://taanush-portfolio.v
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Taanush Abraham — AI Architect & Celestial Technologist",
-    template: "%s | Taanush Abraham",
+    default: "Taanush Emmanuel Abraham — AI Architect & Celestial Technologist",
+    template: "%s | Taanush Emmanuel Abraham",
   },
   description:
-    "Portfolio of Taanush Abraham: AI/LLM Engineer & Researcher architecting scalable deep learning systems, agentic AI pipelines, edge intelligence, and zero-knowledge protocols.",
+    "Portfolio of Taanush Emmanuel Abraham: AI/LLM Engineer & Researcher architecting scalable deep learning systems, agentic AI pipelines, edge intelligence, and zero-knowledge protocols.",
   keywords: [
-    "Taanush Abraham",
+    "Taanush Emmanuel Abraham",
     "AI Engineer",
     "Machine Learning",
     "LLM Systems",
@@ -40,9 +41,9 @@ export const metadata: Metadata = {
     "Three.js",
     "Cyberpunk Portfolio",
   ],
-  authors: [{ name: "Taanush Abraham", url: siteUrl }],
-  creator: "Taanush Abraham",
-  publisher: "Taanush Abraham",
+  authors: [{ name: "Taanush Emmanuel Abraham", url: siteUrl }],
+  creator: "Taanush Emmanuel Abraham",
+  publisher: "Taanush Emmanuel Abraham",
   alternates: {
     canonical: "/",
   },
@@ -50,22 +51,22 @@ export const metadata: Metadata = {
     type: "website",
     locale: "en_US",
     url: siteUrl,
-    title: "Taanush Abraham — AI Architect & Celestial Technologist",
+    title: "Taanush Emmanuel Abraham — AI Architect & Celestial Technologist",
     description:
       "Interactive 3D celestial portfolio showcasing agentic AI workflows, high-throughput deep learning, micro-SLM edge quantization, and decentralized protocols.",
-    siteName: "Taanush Abraham Portfolio",
+    siteName: "Taanush Emmanuel Abraham Portfolio",
     images: [
       {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "Taanush Abraham — AI Architect & Celestial Technologist Portfolio Preview",
+        alt: "Taanush Emmanuel Abraham — AI Architect & Celestial Technologist Portfolio Preview",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Taanush Abraham — AI Architect & Celestial Technologist",
+    title: "Taanush Emmanuel Abraham — AI Architect & Celestial Technologist",
     description:
       "Interactive 3D celestial portfolio showcasing agentic AI, deep learning, micro-SLMs, and edge computing.",
     images: ["/og-image.png"],
@@ -93,7 +94,7 @@ const jsonLd = {
     {
       "@type": "Person",
       "@id": `${siteUrl}/#person`,
-      name: "Taanush Abraham",
+      name: "Taanush Emmanuel Abraham",
       url: siteUrl,
       image: `${siteUrl}/profile.jpg`,
       jobTitle: "AI Architect & Machine Learning Engineer",
@@ -119,7 +120,7 @@ const jsonLd = {
       "@type": "WebSite",
       "@id": `${siteUrl}/#website`,
       url: siteUrl,
-      name: "Taanush Abraham Portfolio",
+      name: "Taanush Emmanuel Abraham Portfolio",
       publisher: {
         "@id": `${siteUrl}/#person`,
       },
@@ -153,6 +154,9 @@ export default function RootLayout({
 
           {/* Fixed ambient HUD — custom starlight magnetic cursor & observatory calipers */}
           <HUDLayer />
+
+          {/* Readiness-driven boot curtain — lifts once WebGL cosmos & 3D solar system are warm */}
+          <CosmicPreloader />
         </PortfolioStoreProvider>
       </body>
     </html>

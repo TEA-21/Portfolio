@@ -4,7 +4,7 @@ import {
   getWaveProfile,
   selectFormation,
   computeAdaptiveSpawnDelay,
-} from "./difficulty";
+} from "./difficulty.ts";
 
 test("difficulty knobs ramp monotonically across waves 1 through 8", () => {
   const w1 = getWaveProfile(1);

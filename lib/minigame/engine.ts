@@ -59,6 +59,7 @@ interface NebulaPuff {
   r: number;
   color: string;
   speed: number;
+  sprite?: HTMLCanvasElement;
 }
 
 interface PlayerBullet {
@@ -684,11 +685,27 @@ export class StarfallOverdriveEngine {
       });
     }
 
+    const createNebulaSprite = (r: number, color: string): HTMLCanvasElement | undefined => {
+      if (typeof document === "undefined") return undefined;
+      const size = Math.ceil(r * 2);
+      const off = document.createElement("canvas");
+      off.width = size;
+      off.height = size;
+      const octx = off.getContext("2d");
+      if (!octx) return undefined;
+      const grad = octx.createRadialGradient(r, r, 10, r, r, r);
+      grad.addColorStop(0, color);
+      grad.addColorStop(1, "rgba(3, 7, 18, 0)");
+      octx.fillStyle = grad;
+      octx.fillRect(0, 0, size, size);
+      return off;
+    };
+
     this.nebulae = [
       { x: this.width * 0.22, y: this.height * 0.28, r: 280, color: "rgba(99, 102, 241, 0.085)", speed: 12 },
       { x: this.width * 0.78, y: this.height * 0.55, r: 320, color: "rgba(139, 92, 246, 0.075)", speed: 9 },
       { x: this.width * 0.5, y: this.height * 0.12, r: 240, color: "rgba(245, 158, 11, 0.045)", speed: 15 },
-    ];
+    ].map((n) => ({ ...n, sprite: createNebulaSprite(n.r, n.color) }));
   }
 
   private beginWave(waveNum: number): void {
@@ -2103,15 +2120,11 @@ export class StarfallOverdriveEngine {
     ctx.fillStyle = "#030712";
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle Nebula Depth Clouds
+    // Subtle Nebula Depth Clouds (pre-rendered offscreen sprites, zero per-frame gradient allocs)
     for (const n of this.nebulae) {
-      const grad = ctx.createRadialGradient(n.x, n.y, 10, n.x, n.y, n.r);
-      grad.addColorStop(0, n.color);
-      grad.addColorStop(1, "rgba(3, 7, 18, 0)");
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-      ctx.fill();
+      if (n.sprite) {
+        ctx.drawImage(n.sprite, n.x - n.r, n.y - n.r);
+      }
     }
 
     // Subtle Observatory Coordinate Grid

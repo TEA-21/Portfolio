@@ -3,9 +3,8 @@
 /**
  * components/ui/Footer.tsx
  *
- * Full-width minimalist contact and social footer bar.
- * Features high-contrast monochrome social icons with soft nebula hover glow,
- * one-click email copy with tactile status feedback, and audio micro-interactions.
+ * Refined minimalist footer bar with cohesive monochrome social actions,
+ * accessible focus-visible tooltips, and one-click email copy feedback.
  */
 
 import { useState } from "react";
@@ -23,7 +22,7 @@ function GithubIcon({ className = "w-4 h-4" }: { className?: string }) {
 function LinkedinIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" className={className}>
-      <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/>
+      <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z" />
     </svg>
   );
 }
@@ -31,9 +30,9 @@ function LinkedinIcon({ className = "w-4 h-4" }: { className?: string }) {
 function InstagramIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <rect width="20" height="20" x="2" y="2" rx="5" ry="5"/>
-      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
-      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/>
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
     </svg>
   );
 }
@@ -46,127 +45,125 @@ function XLogo({ className = "w-4 h-4" }: { className?: string }) {
   );
 }
 
+const SOCIAL_LINKS = [
+  {
+    label: "GitHub",
+    href: "https://github.com/TEA-21",
+    ariaLabel: "GitHub Profile",
+    Icon: GithubIcon,
+  },
+  {
+    label: "LinkedIn",
+    href: "https://www.linkedin.com/in/taanush-abraham/",
+    ariaLabel: "LinkedIn Profile",
+    Icon: LinkedinIcon,
+  },
+  {
+    label: "X",
+    href: "https://x.com/TaanushEmmpnk",
+    ariaLabel: "X Profile",
+    Icon: XLogo,
+  },
+  {
+    label: "Instagram",
+    href: "https://www.instagram.com/_.tea_21_/",
+    ariaLabel: "Instagram Profile",
+    Icon: InstagramIcon,
+  },
+];
+
+const EMAIL = "taanushabrahm@gmail.com";
+
 export function Footer() {
   const [copied, setCopied] = useState(false);
 
-  const handleCopyEmail = (e: React.MouseEvent) => {
+  const handleCopyEmail = async (e: React.MouseEvent) => {
     e.preventDefault();
     playSelectSound();
-    navigator.clipboard.writeText("taanushabrahm@gmail.com");
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2400);
+    if (!navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(EMAIL);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2400);
+    } catch {
+      return;
+    }
   };
 
   return (
-    <footer className="relative w-full border-t border-white/10 bg-[#030712]/88 py-3.5 sm:py-4 px-4 sm:px-8 lg:px-14 z-20 transition-all">
-      <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-5">
-        {/* Left: Copyright & Mission statement */}
-        <div className="flex flex-col sm:flex-row items-center gap-2 text-center sm:text-left font-mono text-xs text-slate-400">
-          <span className="text-slate-300 font-medium">
-            © {new Date().getFullYear()} Taanush Abraham
+    <footer className="relative z-20 w-full bg-[#030712]/90 px-4 py-4 sm:px-8 lg:px-14">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent"
+      />
+
+      <div className="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-3 sm:flex-row sm:gap-6">
+        {/* Left: Quiet Copyright & Identity */}
+        <div className="flex flex-col items-center justify-center gap-0.5 font-mono text-[11px] tracking-[0.06em] text-slate-400 sm:flex-row sm:gap-x-2.5 sm:justify-start">
+          <span className="font-medium text-slate-200">
+            © {new Date().getFullYear()} Taanush Emmanuel Abraham
           </span>
-          <span className="hidden sm:inline-block text-slate-600">·</span>
-          <span className="text-slate-400">
-            Built across the digital cosmos
+          <span aria-hidden="true" className="hidden sm:inline text-slate-600">
+            ·
           </span>
+          <span>AI &amp; Celestial Systems</span>
         </div>
 
-        {/* Right: Sleek Icon-only Buttons with Tooltips */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* GitHub */}
-          <div className="relative group">
-            <a
-              href="https://github.com/TEA-21"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="GitHub Profile"
-              onMouseEnter={() => playHoverSound()}
-              onClick={() => playSelectSound()}
-              className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/10 bg-white/[0.03] text-slate-300 hover:text-white hover:border-nebula-violet/60 hover:bg-nebula-violet/20 hover:shadow-[0_0_15px_rgba(139,92,246,0.35)] transition-all active:scale-95"
-            >
-              <GithubIcon className="w-4 h-4" />
-            </a>
-            <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-void-black border border-white/15 font-mono text-[10px] text-slate-200 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-lg">
-              GitHub
+        {/* Right: Cohesive Monochrome Social Links + Email Copy */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {SOCIAL_LINKS.map(({ label, href, ariaLabel, Icon }) => (
+            <div key={label} className="group relative">
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={ariaLabel}
+                onMouseEnter={() => playHoverSound()}
+                onClick={() => playSelectSound()}
+                className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.02] text-slate-400 transition-colors duration-200 hover:border-white/25 hover:bg-white/[0.07] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-starlight-gold/70 active:scale-95"
+              >
+                <Icon className="h-3.5 w-3.5" />
+              </a>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/15 bg-[#070b17] px-2 py-1 font-mono text-[10px] tracking-wide text-slate-200 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+              >
+                {label}
+              </span>
             </div>
-          </div>
+          ))}
 
-          {/* LinkedIn */}
-          <div className="relative group">
-            <a
-              href="https://www.linkedin.com/in/taanush-abraham/"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="LinkedIn Profile"
-              onMouseEnter={() => playHoverSound()}
-              onClick={() => playSelectSound()}
-              className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/10 bg-white/[0.03] text-slate-300 hover:text-white hover:border-cyan-400/60 hover:bg-cyan-500/20 hover:shadow-[0_0_15px_rgba(34,211,238,0.35)] transition-all active:scale-95"
-            >
-              <LinkedinIcon className="w-4 h-4" />
-            </a>
-            <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-void-black border border-white/15 font-mono text-[10px] text-slate-200 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-lg">
-              LinkedIn
-            </div>
-          </div>
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-white/10" />
 
-          {/* X (Twitter) */}
-          <div className="relative group">
-            <a
-              href="https://x.com/TaanushEmmpnk"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="X Profile"
-              onMouseEnter={() => playHoverSound()}
-              onClick={() => playSelectSound()}
-              className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/10 bg-white/[0.03] text-slate-300 hover:text-white hover:border-white/40 hover:bg-white/10 hover:shadow-[0_0_15px_rgba(255,255,255,0.25)] transition-all active:scale-95"
-            >
-              <XLogo className="w-4 h-4" />
-            </a>
-            <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-void-black border border-white/15 font-mono text-[10px] text-slate-200 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-lg">
-              X (Twitter)
-            </div>
-          </div>
-
-          {/* Instagram */}
-          <div className="relative group">
-            <a
-              href="https://www.instagram.com/_.tea_21_/"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Instagram Profile"
-              onMouseEnter={() => playHoverSound()}
-              onClick={() => playSelectSound()}
-              className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/10 bg-white/[0.03] text-slate-300 hover:text-white hover:border-pink-500/60 hover:bg-pink-500/20 hover:shadow-[0_0_15px_rgba(236,72,153,0.35)] transition-all active:scale-95"
-            >
-              <InstagramIcon className="w-4 h-4" />
-            </a>
-            <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-void-black border border-white/15 font-mono text-[10px] text-slate-200 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-lg">
-              Instagram
-            </div>
-          </div>
-
-          {/* Email Copy Button */}
-          <div className="relative group">
+          <div className="group relative">
             <button
               type="button"
               onClick={handleCopyEmail}
               onMouseEnter={() => playHoverSound()}
               aria-label="Copy Email Address"
-              className={`flex items-center justify-center w-9 h-9 rounded-xl border transition-all active:scale-95 cursor-pointer ${
+              className={`flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-3 font-mono text-[11px] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-starlight-gold/70 active:scale-95 cursor-pointer ${
                 copied
-                  ? "border-emerald-400 bg-emerald-500/20 text-emerald-300 shadow-[0_0_15px_rgba(52,211,153,0.4)]"
-                  : "border-white/10 bg-white/[0.03] text-slate-300 hover:text-white hover:border-starlight-gold/60 hover:bg-starlight-gold/20 hover:shadow-[0_0_15px_rgba(251,191,36,0.35)]"
+                  ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-300"
+                  : "border-white/[0.08] bg-white/[0.02] text-slate-300 hover:border-starlight-gold/45 hover:bg-starlight-gold/10 hover:text-white"
               }`}
             >
-              {copied ? <Check className="w-4 h-4 text-emerald-400 animate-in zoom-in" /> : <Mail className="w-4 h-4" />}
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Mail className="h-3.5 w-3.5 text-starlight-gold/85" />
+              )}
+              <span className="hidden sm:inline">{copied ? "Copied" : "Email"}</span>
             </button>
-            <div className={`absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-md border font-mono text-[10px] pointer-events-none transition-all whitespace-nowrap shadow-lg ${
-              copied
-                ? "bg-slate-950 border-emerald-500/50 text-emerald-300 opacity-100"
-                : "bg-void-black border-white/15 text-slate-200 opacity-0 group-hover:opacity-100"
-            }`}>
-              {copied ? "✓ Copied to clipboard!" : "Copy taanushabrahm@gmail.com"}
-            </div>
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute bottom-full right-0 z-30 mb-2 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[10px] tracking-wide shadow-lg transition-opacity duration-150 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 ${
+                copied
+                  ? "border-emerald-500/40 bg-[#070b17] text-emerald-300 opacity-100"
+                  : "border-white/15 bg-[#070b17] text-slate-200 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+              }`}
+            >
+              {copied ? "Copied to clipboard" : EMAIL}
+            </span>
           </div>
         </div>
       </div>

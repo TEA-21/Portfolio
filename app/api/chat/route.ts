@@ -104,7 +104,7 @@ MARKDOWN STYLING & FORMATTING (RENDERED IN CHAT):
 
 4. Standard Refusal Message:
    Whenever a user asks an off-topic, unrelated, or abusive query, you MUST decline with this exact in-character friendly cyberpunk response:
-   "My protocols are strictly dedicated to Taanush Abraham's engineering work, projects, and skills. I cannot write general code, solve homework, or answer off-topic queries. Feel free to ask about his work in Systems, AI, or his projects!"
+   "My protocols are strictly dedicated to Taanush Emmanuel Abraham's engineering work, projects, and skills. I cannot write general code, solve homework, or answer off-topic queries. Feel free to ask about his work in Systems, AI, or his projects!"
 
 ---
 
@@ -112,11 +112,10 @@ MARKDOWN STYLING & FORMATTING (RENDERED IN CHAT):
 
 - **Full Name**: Taanush Emmanuel Abraham
 - **Title**: Systems Builder & Full-Stack AI Engineer
-- **Education**: Bachelor of Technology (B.Tech) in Computer Science and Engineering, Vellore Institute of Technology (VIT), Vellore, India (Class of 2028, Reg No: 24BCE0708).
+- **Education**: Bachelor of Technology (B.Tech) in Computer Science and Engineering, Vellore Institute of Technology (VIT), Vellore, India (Class of 2028).
 - **Location**: Vellore, India (Timezone: UTC+5:30)
 - **Contact Details**:
   - Email: taanushabrahm@gmail.com
-  - Phone: +91 8075670911
   - LinkedIn: https://linkedin.com/in/taanush-abraham
   - GitHub: https://github.com/TEA-21
 - **Languages**: English, Hindi, Malayalam (Fluent)
@@ -198,7 +197,7 @@ MARKDOWN STYLING & FORMATTING (RENDERED IN CHAT):
 - **Highlights**: 100% client-side CV engine analyzing cylindrical caustics, meniscus gradients, and chromatic differential contrast without server image uploads, Google OAuth 2.0, Web Audio API needle flapper physics for Wheel of Sacrifice. Live at https://dryaf-oasis-65def.web.app/.
 - **Stack**: JavaScript, HTML5 Canvas, Client-Side CV, Firebase, Google OAuth, Web Audio API.
 
-### 7. ZeroTrust Finance Platform (nodeId: "zerotrust")
+### 7. ZeroTrust Finance Platform (nodeId: "zerotrust-finance")
 - **Domain**: Security & Systems / FinTech
 - **Concept**: Distributed zero-trust financial monitoring and encrypted ledger architecture.
 - **Highlights**: Apache Kafka and Redis Pub/Sub processing 12K+ transaction events/sec with sub-45ms latency, PostgreSQL, Prisma ORM, local LLM inference for transaction telemetry (slashed false-positive anomalies to 0.3%).
@@ -210,8 +209,20 @@ MARKDOWN STYLING & FORMATTING (RENDERED IN CHAT):
 ### 9. ParleyLab (nodeId: "parleylab")
 - AI negotiation simulator powered by PPO reinforcement learning and multi-agent LLM coaching.
 
-### 10. TeacherCopilot (nodeId: "TeacherCopilot")
+### 10. TeacherCopilot (nodeId: "teachercopilot")
 - AI classroom companion platform created at Sstudize with multi-agent lesson planners.
+
+### 11. MRZ Read (nodeId: "mrz-read")
+- **Domain**: Edge AI & Applied Vision / Systems
+- **Concept**: High-speed computer vision engine using OpenCV for scanning passport Machine Readable Zone (MRZ) lines and parsing Optical Mark Recognition (OMR) sheets.
+- **Highlights**: Structural formatting templates for multi-format document verification and fast automated optical parsing.
+- **Stack**: Python, OpenCV, OCR, Image Processing, Pattern Recognition.
+
+### 12. PrivGuard Web (nodeId: "privguardweb")
+- **Domain**: Zero-Trust & Cloud Security / Full-Stack Web
+- **Concept**: Privacy-preserving client-side web security scanner and PII audit suite.
+- **Highlights**: Inspects web applications for PII exposure, CORS header misconfigurations, and data tracking vulnerabilities directly in the browser.
+- **Stack**: JavaScript, Web Security, Privacy Audit, CORS, Client-Side.
 
 ---
 
@@ -223,7 +234,9 @@ Whenever a recruiter, hiring manager, or engineer asks about specific roles, ski
 - **Edge AI / Computer Vision / YOLO / IoT / Hardware**: Focus "mpmc-project"
 - **Cloud Security / DevSecOps / IAM / Anomaly Detection**: Focus "aela-security"
 - **Frontend / Client-Side CV / Canvas / Web Platforms**: Focus "dryaf"
-- **FinTech / Distributed Systems / Kafka / Zero-Trust**: Focus "zerotrust"
+- **FinTech / Distributed Systems / Kafka / Zero-Trust**: Focus "zerotrust-finance"
+- **OCR / Document Vision / OpenCV / Passport MRZ**: Focus "mrz-read"
+- **Web Privacy / CORS Security / Client-Side Auditing**: Focus "privguardweb"
 `;
 
 // ---------------------------------------------------------------------------
@@ -233,15 +246,16 @@ Whenever a recruiter, hiring manager, or engineer asks about specific roles, ski
 const NODE_IDS = [
   "shadowos",
   "local-llm",
-  "projectparrot",
-  "zerotrust",
   "aela-security",
+  "projectparrot",
   "dryaf",
-  "mpmc",
-  "mpmc-project",
-  "civicguard",
+  "zerotrust-finance",
+  "teachercopilot",
   "parleylab",
-  "TeacherCopilot",
+  "mrz-read",
+  "mpmc-project",
+  "privguardweb",
+  "civicguard",
 ] as const;
 type NodeId = (typeof NODE_IDS)[number];
 
@@ -251,12 +265,14 @@ type NodeId = (typeof NODE_IDS)[number];
 const PRIMARY_MODEL =
   process.env.OPENROUTER_MODEL ?? "nvidia/nemotron-3.5-lightning:free";
 
-const MODEL_CANDIDATES = [
-  PRIMARY_MODEL,
-  "nvidia/nemotron-3.5-lightning:free",
-  "poolside/laguna-s-2.1:free",
-  "cohere/north-mini-code:free",
-];
+const MODEL_CANDIDATES = Array.from(
+  new Set([
+    PRIMARY_MODEL,
+    "nvidia/nemotron-3.5-lightning:free",
+    "poolside/laguna-s-2.1:free",
+    "cohere/north-mini-code:free",
+  ])
+);
 
 function createFallbackResponse(text: string): Response {
   const stream = new ReadableStream<UIMessageChunk>({
@@ -285,18 +301,6 @@ interface RateLimitEntry {
 
 const rateLimitMap = new Map<string, RateLimitEntry>();
 
-// Purge expired IP entries every minute
-if (typeof setInterval !== "undefined") {
-  setInterval(() => {
-    const now = Date.now();
-    for (const [ip, entry] of rateLimitMap.entries()) {
-      if (now > entry.resetAt) {
-        rateLimitMap.delete(ip);
-      }
-    }
-  }, 60_000);
-}
-
 function getClientIp(req: Request): string {
   const forwarded = req.headers.get("x-forwarded-for");
   if (forwarded) {
@@ -310,8 +314,22 @@ function checkRateLimit(ip: string): boolean {
   const windowMs = 60_000;
   const maxRequests = 15;
 
+  if (rateLimitMap.size > 200) {
+    for (const [key, entry] of rateLimitMap.entries()) {
+      if (now > entry.resetAt) {
+        rateLimitMap.delete(key);
+      }
+    }
+  }
+
   const current = rateLimitMap.get(ip);
   if (!current || now > current.resetAt) {
+    if (!current && rateLimitMap.size >= 1000) {
+      const oldestKey = rateLimitMap.keys().next().value;
+      if (oldestKey !== undefined) {
+        rateLimitMap.delete(oldestKey);
+      }
+    }
     rateLimitMap.set(ip, { count: 1, resetAt: now + windowMs });
     return true;
   }
@@ -328,25 +346,41 @@ function isValidOrigin(req: Request): boolean {
   const origin = req.headers.get("origin");
   const referer = req.headers.get("referer");
   const host = req.headers.get("host");
+  const isProd = process.env.NODE_ENV === "production";
 
   if (!origin && !referer) {
-    return true;
+    return !isProd;
   }
 
   const checkUrl = origin || referer || "";
   try {
     const parsed = new URL(checkUrl);
+    if (host && parsed.host.toLowerCase() === host.toLowerCase()) {
+      return true;
+    }
+
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+    if (siteUrl) {
+      try {
+        const allowedSite = new URL(siteUrl);
+        if (parsed.origin === allowedSite.origin) {
+          return true;
+        }
+      } catch {
+        // Ignore invalid NEXT_PUBLIC_SITE_URL
+      }
+    }
+
     if (
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "127.0.0.1" ||
-      (host && parsed.host === host) ||
-      parsed.hostname.endsWith(".vercel.app")
+      !isProd &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
     ) {
       return true;
     }
+
     return false;
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -363,17 +397,100 @@ export async function POST(req: Request) {
     // Guardrail: Rate Limiting (15 req/min per IP)
     const clientIp = getClientIp(req);
     if (!checkRateLimit(clientIp)) {
-      return createFallbackResponse(
-        "⚡ [ARIA TELEMETRY ALERT: RATE LIMIT EXCEEDED]\n\n" +
-        "Rate limit threshold (15 requests/minute) reached for this network station.\n" +
-        "Cooling down neural relays... Please pause a moment before submitting your next prompt."
+      return new Response(
+        JSON.stringify({
+          error: "Rate limit exceeded (15 requests/minute). Please retry shortly.",
+          code: "RATE_LIMIT_EXCEEDED",
+        }),
+        {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "60",
+          },
+        }
       );
     }
 
-    const { messages } = await req.json();
+    // Parse JSON inside dedicated try/catch so malformed bodies always return HTTP 400
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return new Response(
+        JSON.stringify({ error: "Invalid JSON request body." }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      );
+    }
 
-    // Guardrail 6: Validate and cap incoming message history to protect token quota
-    const rawMessages = Array.isArray(messages) ? messages.slice(-8) : [];
+    if (
+      body === null ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      !Array.isArray((body as { messages?: unknown }).messages) ||
+      (body as { messages: unknown[] }).messages.length === 0
+    ) {
+      return new Response(
+        JSON.stringify({
+          error: "Request body must include a non-empty messages array.",
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    // Validate, whitelist roles, and sanitize parts / content (500-char cap) before API key check
+    const rawMessages = (body as { messages: unknown[] }).messages.slice(-8);
+    const normalizedUiMsgs: Array<{
+      id: string;
+      role: "user" | "assistant";
+      parts: Array<{ type: "text"; text: string }>;
+    }> = [];
+
+    rawMessages.forEach((entry, idx) => {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+        return;
+      }
+      const m = entry as Record<string, unknown>;
+      const id =
+        typeof m.id === "string" && m.id.trim().length > 0
+          ? m.id.slice(0, 64)
+          : `msg-${idx}`;
+      const role: "user" | "assistant" =
+        m.role === "assistant" ? "assistant" : "user";
+
+      let parts: Array<{ type: "text"; text: string }> = [];
+      if (Array.isArray(m.parts)) {
+        parts = m.parts
+          .filter(
+            (p): p is { type: "text"; text: string } =>
+              p !== null &&
+              typeof p === "object" &&
+              !Array.isArray(p) &&
+              (p as Record<string, unknown>).type === "text" &&
+              typeof (p as Record<string, unknown>).text === "string" &&
+              ((p as Record<string, unknown>).text as string).trim().length > 0
+          )
+          .map((p) => ({
+            type: "text" as const,
+            text: p.text.slice(0, 500),
+          }));
+      } else if (typeof m.content === "string" && m.content.trim().length > 0) {
+        parts = [{ type: "text" as const, text: m.content.slice(0, 500) }];
+      }
+
+      if (parts.length > 0) {
+        normalizedUiMsgs.push({ id, role, parts });
+      }
+    });
+
+    if (normalizedUiMsgs.length === 0) {
+      return new Response(
+        JSON.stringify({
+          error: "Request must include at least one valid text message.",
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      );
+    }
 
     // Guardrail: Check for OpenRouter API key
     if (!process.env.OPENROUTER_API_KEY) {
@@ -383,36 +500,10 @@ export async function POST(req: Request) {
         "To enable live AI neural intelligence, add your OpenRouter API key to your environment:\n" +
         "OPENROUTER_API_KEY=your_key_here\n\n" +
         "Orbital galaxy systems and offline project telemetry remain 100% operational!\n" +
-        "You can inspect any project directly by name: 'shadowos', 'colibri', 'parrot', or 'zerotrust'.";
+        "You can inspect any project directly by name: 'shadowos', 'colibri', 'parrot', or 'zerotrust-finance'.";
 
       return createFallbackResponse(offlineNotice);
     }
-
-    // Normalize messages safely to ensure UIMessage format with parts array & 500-char input cap
-    const normalizedUiMsgs = rawMessages.map((m: any, idx: number) => {
-      if (Array.isArray(m.parts)) {
-        return {
-          ...m,
-          parts: m.parts.map((p: any) =>
-            p.type === "text" && typeof p.text === "string" && p.text.length > 500
-              ? { ...p, text: p.text.slice(0, 500) }
-              : p
-          ),
-        };
-      }
-      let text =
-        typeof m.content === "string"
-          ? m.content
-          : JSON.stringify(m.content || "");
-      if (text.length > 500) {
-        text = text.slice(0, 500);
-      }
-      return {
-        id: m.id || `msg-${idx}`,
-        role: m.role || "user",
-        parts: [{ type: "text", text }],
-      };
-    });
 
     const modelMessages = await convertToModelMessages(normalizedUiMsgs);
 
@@ -434,13 +525,16 @@ export async function POST(req: Request) {
               focusProjectNode: tool({
                 description:
                   "Focus a specific portfolio project node on the 3D grid. " +
-                  "Call this whenever the user asks about or expresses interest in one of the premier projects: " +
-                  "ShadowOS, Colibri MoE, Project Parrot, ZeroTrust, AELA Security, or DryAF.",
+                  "Call this whenever the user asks about or expresses interest in one of the portfolio projects: " +
+                  "ShadowOS (shadowos), Colibri MoE Engine (local-llm), AELA Cloud Security (aela-security), " +
+                  "Project Parrot (projectparrot), DryAF (dryaf), ZeroTrust Finance (zerotrust-finance), " +
+                  "TeacherCopilot (teachercopilot), ParleyLab (parleylab), MRZ Read (mrz-read), " +
+                  "Edge-AI Smart Parking (mpmc-project), PrivGuard Web (privguardweb), or CivicGuard (civicguard).",
                 inputSchema: z.object({
                   nodeId: z
                     .enum(NODE_IDS)
                     .describe(
-                      "The unique node identifier for the project to focus: 'shadowos', 'local-llm', 'projectparrot', 'zerotrust', 'aela-security', 'dryaf'."
+                      "The unique node identifier for the project to focus: 'shadowos', 'local-llm', 'aela-security', 'projectparrot', 'dryaf', 'zerotrust-finance', 'teachercopilot', 'parleylab', 'mrz-read', 'mpmc-project', 'privguardweb', or 'civicguard'."
                     ),
                   reason: z
                     .string()

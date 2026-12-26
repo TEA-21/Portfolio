@@ -337,7 +337,7 @@ export function SpaceArcadeMinigame() {
                 type="button"
                 onClick={() => engineRef.current?.triggerEmp()}
                 disabled={hud.empCharges <= 0}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-2 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   hud.empCharges > 0
                     ? "border-nebula-violet/45 bg-nebula-violet/15 text-nebula-lavender hover:bg-nebula-violet/25"
                     : "border-white/10 text-slate-500 cursor-not-allowed"
@@ -355,7 +355,7 @@ export function SpaceArcadeMinigame() {
             type="button"
             onClick={() => toggleAudioMuted()}
             aria-label={isAudioMuted ? "Unmute sound" : "Mute sound"}
-            className="flex items-center justify-center w-9 h-9 rounded-lg border border-white/10 bg-[#070b17]/80 text-slate-300 hover:text-white hover:border-white/25 transition-colors cursor-pointer shrink-0"
+            className="flex items-center justify-center w-11 h-11 rounded-lg border border-white/10 bg-[#070b17]/80 text-slate-300 hover:text-white hover:border-white/25 transition-colors cursor-pointer shrink-0"
           >
             {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -366,7 +366,7 @@ export function SpaceArcadeMinigame() {
               type="button"
               onClick={handleTogglePause}
               aria-label={hud.state === "PAUSED" ? "Resume game" : "Pause game"}
-              className="flex items-center justify-center w-9 h-9 rounded-lg border border-white/10 bg-[#070b17]/80 text-slate-300 hover:text-white hover:border-white/25 transition-colors cursor-pointer shrink-0"
+              className="flex items-center justify-center w-11 h-11 rounded-lg border border-white/10 bg-[#070b17]/80 text-slate-300 hover:text-white hover:border-white/25 transition-colors cursor-pointer shrink-0"
             >
               {hud.state === "PAUSED" ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
             </button>
@@ -376,7 +376,7 @@ export function SpaceArcadeMinigame() {
           <button
             type="button"
             onClick={handleClose}
-            className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border border-white/15 bg-[#070b17]/85 text-xs font-medium text-slate-200 hover:text-white hover:border-white/35 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 h-11 min-w-[44px] rounded-lg border border-white/15 bg-[#070b17]/85 text-xs font-medium text-slate-200 hover:text-white hover:border-white/35 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <X className="w-3.5 h-3.5" />
             <span>Exit</span>
@@ -395,7 +395,7 @@ export function SpaceArcadeMinigame() {
           </div>
           <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
             <div
-              className={`h-full transition-all duration-100 ${
+              className={`h-full transition-[width,background-color] duration-100 ${
                 hud.boss.phase === 2 ? "bg-rose-500" : "bg-nebula-violet"
               }`}
               style={{ width: `${bossPercent}%` }}
@@ -511,14 +511,14 @@ export function SpaceArcadeMinigame() {
                 type="button"
                 data-start="true"
                 onClick={handleStart}
-                className="px-6 py-2.5 rounded-lg bg-starlight-gold text-void-black font-mono text-sm font-bold hover:bg-amber-300 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-6 py-2.5 rounded-lg bg-starlight-gold text-void-black font-mono text-sm font-bold hover:bg-amber-300 active:scale-[0.98] transition-[background-color,transform] cursor-pointer whitespace-nowrap shrink-0"
               >
                 Start Mission
               </button>
               <button
                 type="button"
                 onClick={handleClose}
-                className="px-4 py-2.5 rounded-lg border border-white/15 text-slate-300 hover:text-white hover:border-white/30 font-mono text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/15 text-slate-300 hover:text-white hover:border-white/30 font-mono text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Return to Site
               </button>
@@ -540,21 +540,21 @@ export function SpaceArcadeMinigame() {
               <button
                 type="button"
                 onClick={handleTogglePause}
-                className="w-full py-2.5 px-4 rounded-lg bg-starlight-gold text-void-black font-mono text-sm font-bold hover:bg-amber-300 transition-colors cursor-pointer whitespace-nowrap"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-lg bg-starlight-gold text-void-black font-mono text-sm font-bold hover:bg-amber-300 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Resume
               </button>
               <button
                 type="button"
                 onClick={handleStart}
-                className="w-full py-2.5 px-4 rounded-lg border border-white/15 text-slate-200 hover:text-white hover:border-white/30 font-mono text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-lg border border-white/15 text-slate-200 hover:text-white hover:border-white/30 font-mono text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
                 Restart
               </button>
               <button
                 type="button"
                 onClick={handleClose}
-                className="w-full py-2.5 px-4 rounded-lg text-slate-400 hover:text-white font-mono text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-lg text-slate-400 hover:text-white font-mono text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
                 Return to Site
               </button>
@@ -616,7 +616,7 @@ export function SpaceArcadeMinigame() {
                 type="button"
                 data-start="true"
                 onClick={handleStart}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-starlight-gold text-void-black font-mono text-sm font-bold hover:bg-amber-300 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 min-h-[44px] px-6 py-2.5 rounded-lg bg-starlight-gold text-void-black font-mono text-sm font-bold hover:bg-amber-300 active:scale-[0.98] transition-[background-color,transform] cursor-pointer whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-4 h-4" />
                 <span>Play Again</span>
@@ -624,7 +624,7 @@ export function SpaceArcadeMinigame() {
               <button
                 type="button"
                 onClick={handleClose}
-                className="px-4 py-2.5 rounded-lg border border-white/15 text-slate-300 hover:text-white hover:border-white/30 font-mono text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/15 text-slate-300 hover:text-white hover:border-white/30 font-mono text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Return to Site
               </button>

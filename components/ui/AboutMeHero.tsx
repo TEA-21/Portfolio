@@ -35,7 +35,7 @@ export const AboutMeHero = forwardRef<HTMLElement>(function AboutMeHero(_props, 
         {/* Soft Invisible-Edged Optical Contrast Feather (Zero Box/Border, Keeps Subheading Crisp) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -inset-x-10 -inset-y-8 -z-10 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(3,7,18,0.78)_0%,rgba(3,7,18,0.42)_48%,transparent_76%)]"
+          className="pointer-events-none absolute -inset-x-16 -inset-y-16 sm:-inset-x-24 sm:-inset-y-20 -z-10 bg-[radial-gradient(ellipse_closest-side_at_center,rgba(3,7,18,0.72)_0%,rgba(3,7,18,0.38)_46%,rgba(3,7,18,0.12)_72%,rgba(3,7,18,0)_100%)]"
         />
 
         {/* Stacked Monumental Astronomical Headline */}
@@ -45,9 +45,13 @@ export const AboutMeHero = forwardRef<HTMLElement>(function AboutMeHero(_props, 
             className="absolute -top-4 left-1/2 -translate-x-1/2 w-24 h-px bg-gradient-to-r from-transparent via-nebula-violet/65 to-transparent"
           />
 
-          <h1 className="font-mono text-[clamp(3rem,8.4vw,6.4rem)] font-black tracking-tight text-white leading-[0.92] [text-wrap:balance]">
+          <h1 className="font-mono text-[clamp(2.5rem,6.8vw,5.2rem)] font-black tracking-tight text-white leading-[0.92] [text-wrap:balance]">
             <span className="inline-block bg-gradient-to-r from-white via-starlight-white to-nebula-lavender bg-clip-text text-transparent drop-shadow-[0_4px_28px_rgba(3,7,18,0.95)]">
               TAANUSH
+            </span>
+            <br />
+            <span className="inline-block bg-gradient-to-r from-starlight-white via-white to-nebula-lavender bg-clip-text text-transparent drop-shadow-[0_4px_30px_rgba(3,7,18,0.95)]">
+              EMMANUEL
             </span>
             <br />
             <span className="inline-block bg-gradient-to-r from-nebula-lavender via-white to-starlight-gold bg-clip-text text-transparent drop-shadow-[0_4px_32px_rgba(3,7,18,0.95)]">
@@ -57,17 +61,17 @@ export const AboutMeHero = forwardRef<HTMLElement>(function AboutMeHero(_props, 
         </div>
 
         {/* Crisp Single-Line Role & Affiliation */}
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] sm:text-xs tracking-[0.16em] uppercase [text-shadow:0_2px_14px_rgba(3,7,18,1),0_0_24px_rgba(3,7,18,0.95)]">
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-mono text-[11px] sm:text-xs tracking-[0.16em] uppercase [text-shadow:0_2px_14px_rgba(3,7,18,1),0_0_24px_rgba(3,7,18,0.95)]">
           <span className="text-white font-semibold whitespace-nowrap">
             AI / LLM Systems Engineer
           </span>
-          <span aria-hidden="true" className="text-nebula-lavender/80">
+          <span aria-hidden="true" className="hidden sm:inline text-nebula-lavender/80">
             ·
           </span>
           <span className="text-starlight-gold font-semibold whitespace-nowrap">
             Intern @ Sstudize
           </span>
-          <span aria-hidden="true" className="text-nebula-lavender/80">
+          <span aria-hidden="true" className="hidden sm:inline text-nebula-lavender/80">
             ·
           </span>
           <span className="text-nebula-lavender font-semibold whitespace-nowrap">
@@ -78,7 +82,7 @@ export const AboutMeHero = forwardRef<HTMLElement>(function AboutMeHero(_props, 
         {/* Short Unboxed Capability Line (Preserves all ARIA Cadet hooks) */}
         <div
           data-mascot-interest="skills"
-          className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 max-w-xl [text-shadow:0_2px_12px_rgba(3,7,18,1),0_0_20px_rgba(3,7,18,0.95)]"
+          className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 max-w-xl [text-shadow:0_2px_12px_rgba(3,7,18,1),0_0_20px_rgba(3,7,18,0.95)]"
         >
           {CORE_CAPABILITIES.map((cap, idx) => (
             <div key={cap.label} className="inline-flex items-center gap-2.5">
@@ -91,7 +95,7 @@ export const AboutMeHero = forwardRef<HTMLElement>(function AboutMeHero(_props, 
                 {cap.label}
               </span>
               {idx < CORE_CAPABILITIES.length - 1 && (
-                <span aria-hidden="true" className="text-nebula-lavender/70 text-xs select-none">
+                <span aria-hidden="true" className="hidden sm:inline text-nebula-lavender/70 text-xs select-none">
                   ·
                 </span>
               )}

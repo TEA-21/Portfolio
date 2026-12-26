@@ -6,7 +6,7 @@
  * while preserving a readable opening breath and fair bullet-hell dodge lanes.
  */
 
-import { BossArchetype, EnemyKind } from "./types";
+import type { BossArchetype, EnemyKind } from "./types";
 
 export interface WaveProfile {
   wave: number;

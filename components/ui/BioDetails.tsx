@@ -30,8 +30,8 @@ export const BioDetails = forwardRef<HTMLElement, BioDetailsProps>(function BioD
       className="absolute inset-0 h-full w-full flex items-center justify-center px-5 sm:px-8 md:px-10 lg:px-14 bg-transparent [transform-style:preserve-3d]"
       style={{ opacity: 0, visibility: "hidden", pointerEvents: "none" }}
     >
-      {/* Safe Viewport-Bounded Scroll Container (Only activates on ultra-short viewports) */}
-      <div className="w-full max-w-6xl max-h-[96dvh] overflow-y-auto overflow-x-visible py-6 sm:py-8 md:py-10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [transform-style:preserve-3d]">
+      {/* Safe Viewport-Bounded Container (No overflow-y-auto so CSS never forces overflow-x clipping during 3D parallax) */}
+      <div className="w-full max-w-6xl py-6 sm:py-8 md:py-10 [transform-style:preserve-3d]">
         {/* ── Staggered 3D Asymmetric Split (Side-by-side from md/768px upward) ── */}
         <div
           data-mascot-interest="dossier"
@@ -114,7 +114,7 @@ export const BioDetails = forwardRef<HTMLElement, BioDetailsProps>(function BioD
               <div className="relative w-[82%] h-[82%] rounded-full overflow-hidden border border-starlight-gold/55 shadow-[0_0_40px_rgba(139,92,246,0.32)] group">
                 <Image
                   src="/profile.jpg"
-                  alt="Taanush Abraham — AI Architect & Celestial Technologist"
+                  alt="Taanush Emmanuel Abraham — AI Architect & Celestial Technologist"
                   fill
                   priority
                   sizes="(max-width: 768px) 160px, (max-width: 1280px) 260px, 320px"

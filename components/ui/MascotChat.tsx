@@ -16,16 +16,18 @@ import { usePortfolioStore } from "@/lib/store";
 import { scrollToFlightProgress, FLIGHT_STOPS } from "@/lib/flightTelemetry";
 
 const NODE_POSITIONS: Record<string, { x: number; y: number; z: number }> = {
-  shadowos:        { x: -3.5, y:  2.0, z: 0 },
-  "local-llm":     { x:  0.0, y:  3.5, z: 0 },
-  projectparrot:   { x:  3.5, y:  2.0, z: 0 },
-  zerotrust:       { x:  3.5, y: -2.0, z: 0 },
-  "aela-security": { x:  0.0, y: -3.5, z: 0 },
-  dryaf:           { x: -3.5, y: -2.0, z: 0 },
-  parleylab:       { x: -3.0, y:  3.0, z: 0 },
-  "mpmc-project":  { x:  3.0, y: -3.0, z: 0 },
-  mpmc:            { x:  3.0, y: -3.0, z: 0 },
-  civicguard:      { x: -3.0, y: -3.0, z: 0 },
+  shadowos:            { x: -3.5, y:  2.0, z: 0 },
+  "local-llm":         { x:  0.0, y:  3.5, z: 0 },
+  "aela-security":     { x:  0.0, y: -3.5, z: 0 },
+  projectparrot:       { x:  3.5, y:  2.0, z: 0 },
+  dryaf:               { x: -3.5, y: -2.0, z: 0 },
+  "zerotrust-finance": { x:  3.5, y: -2.0, z: 0 },
+  teachercopilot:      { x:  2.5, y:  3.0, z: 0 },
+  parleylab:           { x: -3.0, y:  3.0, z: 0 },
+  "mrz-read":          { x: -2.5, y: -3.0, z: 0 },
+  "mpmc-project":      { x:  3.0, y: -3.0, z: 0 },
+  privguardweb:        { x:  2.0, y: -3.5, z: 0 },
+  civicguard:          { x: -3.0, y: -3.0, z: 0 },
 };
 
 const markdownComponents = {
@@ -67,8 +69,8 @@ const markdownComponents = {
   ),
 };
 
-export function MascotChat() {
-  const [isOpen, setIsOpen] = useState(false);
+export function MascotChat({ initialOpen = false }: { initialOpen?: boolean } = {}) {
+  const [isOpen, setIsOpen] = useState(initialOpen);
   const [input, setInput] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const processedToolCalls = useRef<Set<string>>(new Set());
@@ -90,13 +92,15 @@ export function MascotChat() {
       if (lower.includes("shadow")) nodeId = "shadowos";
       else if (lower.includes("colibri") || lower.includes("llm") || lower.includes("moe")) nodeId = "local-llm";
       else if (lower.includes("parrot") || lower.includes("esp32")) nodeId = "projectparrot";
-      else if (lower.includes("zerotrust") || lower.includes("finance")) nodeId = "zerotrust";
+      else if (lower.includes("zerotrust") || lower.includes("finance")) nodeId = "zerotrust-finance";
       else if (lower.includes("aela") || lower.includes("cloud")) nodeId = "aela-security";
       else if (lower.includes("dryaf") || lower.includes("water") || lower.includes("oasis")) nodeId = "dryaf";
       else if (lower.includes("parking") || lower.includes("mpmc") || lower.includes("yolo")) nodeId = "mpmc-project";
-      else if (lower.includes("civic") || lower.includes("guard")) nodeId = "civicguard";
+      else if (lower.includes("privguard") || lower.includes("privacy")) nodeId = "privguardweb";
+      else if (lower.includes("civic")) nodeId = "civicguard";
       else if (lower.includes("parley")) nodeId = "parleylab";
-      else if (lower.includes("copilot") || lower.includes("teacher")) nodeId = "TeacherCopilot";
+      else if (lower.includes("copilot") || lower.includes("teacher")) nodeId = "teachercopilot";
+      else if (lower.includes("mrz") || lower.includes("passport")) nodeId = "mrz-read";
 
       setSelectedProjectId(nodeId);
       setFocusedNodeId(nodeId);
@@ -122,9 +126,24 @@ export function MascotChat() {
         }
       }
     },
-    onError() {
-      const fallbackText =
-        "Telemetry relay offline. You can ask about ShadowOS, Colibri MoE, ParleyLab, or ZeroTrust Finance, or launch Speed Run from ARIA's menu to tour the 3D Solar System.";
+    onError(error) {
+      const rawMessage = error?.message ?? "";
+      let isRateLimited = false;
+      try {
+        const parsed = JSON.parse(rawMessage);
+        if (parsed?.code === "RATE_LIMIT_EXCEEDED") {
+          isRateLimited = true;
+        }
+      } catch {
+        // Not JSON; fall back to substring pattern check
+      }
+      if (!isRateLimited && /RATE_LIMIT_EXCEEDED|rate\s*limit|429/i.test(rawMessage)) {
+        isRateLimited = true;
+      }
+
+      const fallbackText = isRateLimited
+        ? "Telemetry relays cooling down. Rate limit (15 requests/minute) reached for this station — pause a moment before sending your next prompt."
+        : "Telemetry relay offline. You can ask about ShadowOS, Colibri MoE, ParleyLab, or ZeroTrust Finance, or launch Speed Run from ARIA's menu to tour the 3D Solar System.";
       setMessages((prev) => [
         ...prev,
         {
@@ -255,7 +274,7 @@ export function MascotChat() {
               type="button"
               onClick={() => setIsOpen(false)}
               aria-label="Close ARIA chat"
-              className="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer minigame-cursor-native"
+              className="flex items-center justify-center w-11 h-11 -mr-2 -my-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer minigame-cursor-native"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -266,7 +285,7 @@ export function MascotChat() {
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-[12.5px] text-slate-200 [scrollbar-width:thin]">
           {messages.length === 0 ? (
             <div className="rounded-lg bg-white/[0.03] border border-white/[0.07] px-3 py-2.5 font-sans text-[12.5px] leading-relaxed text-slate-300">
-              Ask me anything about Taanush&apos;s work at Sstudize, ShadowOS, ParleyLab, Colibri MoE, or ZeroTrust Finance — I can jump directly to any project in the 3D Solar System.
+              Ask me anything about Taanush&apos;s work at Sstudize, ShadowOS, ParleyLab, Colibri MoE, or ZeroTrust Finance. I can jump directly to any project in the 3D Solar System.
             </div>
           ) : (
             messages.map((m) => {
@@ -314,7 +333,7 @@ export function MascotChat() {
                     {m.role === "user" ? (
                       textContent
                     ) : (
-                      <div className="prose prose-invert max-w-none text-[12.5px]">
+                      <div className="max-w-none text-[12.5px]">
                         <ReactMarkdown components={markdownComponents}>
                           {textContent}
                         </ReactMarkdown>
@@ -372,6 +391,7 @@ export function MascotChat() {
           className="flex items-center gap-2 px-3 py-2.5 border-t border-white/[0.08] bg-[#050814]/80"
         >
           <input
+            aria-label="Ask ARIA a question"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={
@@ -379,13 +399,13 @@ export function MascotChat() {
                 ? "Ask ARIA about this system..."
                 : "Ask about Taanush or any project..."
             }
-            className="flex-1 bg-white/[0.04] border border-white/[0.1] focus:border-nebula-violet/60 rounded-lg px-3 py-1.5 font-sans text-xs text-white outline-none transition-colors placeholder:text-slate-500"
+            className="flex-1 min-w-0 bg-white/[0.04] border border-white/[0.1] focus:border-nebula-violet/60 rounded-lg px-3 py-1.5 font-sans text-base sm:text-xs min-h-[44px] text-white outline-none transition-colors placeholder:text-slate-500"
           />
           <button
             type="submit"
             disabled={isLoading || !input.trim()}
             aria-label="Send message"
-            className="flex items-center justify-center w-8 h-8 rounded-lg bg-nebula-violet/25 hover:bg-nebula-violet/45 border border-nebula-violet/50 text-nebula-lavender hover:text-white transition-colors disabled:opacity-35 cursor-pointer minigame-cursor-native shrink-0"
+            className="flex items-center justify-center w-11 h-11 rounded-lg bg-nebula-violet/25 hover:bg-nebula-violet/45 border border-nebula-violet/50 text-nebula-lavender hover:text-white transition-colors disabled:opacity-35 cursor-pointer minigame-cursor-native shrink-0"
           >
             <Send className="w-3.5 h-3.5" />
           </button>

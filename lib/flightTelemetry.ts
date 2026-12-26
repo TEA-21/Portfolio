@@ -29,6 +29,10 @@ export interface FlightTelemetryState {
   reducedMotion: boolean;
   /** True when the flight controller loop is actively ticking */
   isMounted: boolean;
+  /** True once CosmicBackground WebGL2 canvas has painted its first frame (or fallback active) */
+  cosmicBgReady: boolean;
+  /** True once PlanetarySolarSystem shaders & warmup draw have completed */
+  solarReady: boolean;
 }
 
 export const STATION_Z = {
@@ -59,6 +63,8 @@ export const flightTelemetry: FlightTelemetryState = {
   pointerY: 0,
   reducedMotion: false,
   isMounted: false,
+  cosmicBgReady: false,
+  solarReady: false,
 };
 
 function clamp(v: number, min: number, max: number): number {
@@ -123,6 +129,32 @@ export function scrollToFlightProgress(targetProgress: number, behavior: ScrollB
   });
 }
 
+type FlightSubscriber = (state: FlightTelemetryState) => void;
+const subscribers = new Set<FlightSubscriber>();
+
+/**
+ * Subscribe to telemetry ticks (eliminates duplicate rAF polling loops).
+ */
+export function subscribeFlightTelemetry(fn: FlightSubscriber): () => void {
+  subscribers.add(fn);
+  fn(flightTelemetry);
+  return () => {
+    subscribers.delete(fn);
+  };
+}
+
+/**
+ * Returns true when scroll damping, velocity, and pointer parallax have settled.
+ */
+export function isFlightTelemetrySettled(): boolean {
+  return (
+    Math.abs(flightTelemetry.rawProgress - flightTelemetry.progress) < 0.0004 &&
+    flightTelemetry.velocity < 0.002 &&
+    Math.abs(flightTelemetry.targetPointerX - flightTelemetry.pointerX) < 0.0005 &&
+    Math.abs(flightTelemetry.targetPointerY - flightTelemetry.pointerY) < 0.0005
+  );
+}
+
 /**
  * Advances the damped flight camera state by `dt` seconds.
  * Called once per animation frame by the top-level 3D Flight Stage orchestrator.
@@ -146,8 +178,15 @@ export function stepFlightTelemetry(dt: number): void {
 
   flightTelemetry.pointerX +=
     (flightTelemetry.targetPointerX - flightTelemetry.pointerX) * pointerAlpha;
+  if (Math.abs(flightTelemetry.targetPointerX - flightTelemetry.pointerX) < 0.0005) {
+    flightTelemetry.pointerX = flightTelemetry.targetPointerX;
+  }
+
   flightTelemetry.pointerY +=
     (flightTelemetry.targetPointerY - flightTelemetry.pointerY) * pointerAlpha;
+  if (Math.abs(flightTelemetry.targetPointerY - flightTelemetry.pointerY) < 0.0005) {
+    flightTelemetry.pointerY = flightTelemetry.targetPointerY;
+  }
 
   const instVelocity = Math.abs(flightTelemetry.progress - prevProgress) / safeDt;
   const velAlpha = 1.0 - Math.exp(-6.0 * safeDt);
@@ -169,4 +208,6 @@ export function stepFlightTelemetry(dt: number): void {
     flightTelemetry.bankX = Math.sin(p * Math.PI * 2.0) * 1.15 * transitEnvelope;
     flightTelemetry.bankY = Math.sin(p * Math.PI * 3.0) * 0.45 * transitEnvelope;
   }
+
+  subscribers.forEach((fn) => fn(flightTelemetry));
 }

@@ -13,8 +13,17 @@
  * • Guard against SSR: all calls no-op on the server.
  */
 
+function readInitialMuteState(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem("portfolio_audio_muted") === "true";
+  } catch {
+    return false;
+  }
+}
+
 let _ctx: AudioContext | null = null;
-let isAudioMuted = typeof window !== "undefined" ? localStorage.getItem("portfolio_audio_muted") === "true" : false;
+let isAudioMuted = readInitialMuteState();
 
 /** Ensure AudioContext is resumed upon direct user gesture (touch/click). */
 export function ensureAudioResumed(): void {

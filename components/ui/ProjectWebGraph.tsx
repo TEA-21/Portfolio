@@ -19,29 +19,33 @@ import { playHoverSound, playSelectSound, playTransitionSound } from "@/lib/audi
 import { usePortfolioStore } from "@/lib/store";
 import {
   flightTelemetry,
+  subscribeFlightTelemetry,
   getSolarApproachProgress,
   scrollToFlightProgress,
   FLIGHT_STOPS,
 } from "@/lib/flightTelemetry";
 import { ProjectDossierModal } from "./ProjectDossierModal";
 
+const loadPlanetarySolarSystem = () =>
+  import("@/components/canvas/PlanetarySolarSystem");
+
 const PlanetarySolarSystem = dynamic(
-  () => import("@/components/canvas/PlanetarySolarSystem").then((mod) => mod.PlanetarySolarSystem),
+  () => loadPlanetarySolarSystem().then((mod) => mod.PlanetarySolarSystem),
   {
     ssr: false,
     loading: () => (
-      <div className="w-full h-full flex flex-col items-center justify-center gap-4 bg-transparent font-mono text-nebula-violet">
-        <div className="relative w-14 h-14 flex items-center justify-center">
-          <div className="w-14 h-14 border border-nebula-violet/30 rounded-full animate-ping" />
-          <div className="absolute w-10 h-10 border-2 border-nebula-violet border-t-transparent rounded-full animate-spin" />
-          <div className="w-2.5 h-2.5 bg-starlight-gold rounded-full" />
+      <div className="w-full h-full flex flex-col items-center justify-center gap-3.5 bg-transparent font-mono">
+        <div className="relative w-12 h-12 flex items-center justify-center">
+          <div className="absolute inset-0 rounded-full border border-white/10" />
+          <div className="absolute inset-1 rounded-full border border-transparent border-t-starlight-gold/80 border-r-nebula-lavender/40 motion-safe:animate-[orbitSpinClockwise_1.8s_linear_infinite]" />
+          <div className="w-1.5 h-1.5 bg-starlight-gold rounded-full shadow-[0_0_10px_rgba(251,191,36,0.75)]" />
         </div>
         <div className="text-center">
-          <p className="text-xs uppercase tracking-[0.26em] font-bold text-nebula-lavender">
-            Initializing 3D Observatory
+          <p className="text-[11px] uppercase tracking-[0.24em] text-slate-200">
+            Calibrating 3D Observatory
           </p>
-          <p className="text-[11px] text-slate-400 tracking-wider mt-1">
-            5 Technical Domains · 12 Repositories
+          <p className="text-[10px] text-slate-400 tracking-[0.16em] uppercase mt-1">
+            5 Domains · 12 Repositories
           </p>
         </div>
       </div>
@@ -61,38 +65,61 @@ export const ProjectWebGraph = forwardRef<HTMLElement>(function ProjectWebGraph(
 
   const [isControlsEngaged, setIsControlsEngaged] = useState<boolean>(false);
   const [isCanvasInView, setIsCanvasInView] = useState<boolean>(false);
+  const [shouldMountSolar, setShouldMountSolar] = useState<boolean>(false);
 
   const approachProgressRef = useRef<number>(0);
+  const isControlsEngagedRef = useRef<boolean>(false);
+  const selectedProjectIdRef = useRef<string | null>(null);
+  isControlsEngagedRef.current = isControlsEngaged;
+  selectedProjectIdRef.current = selectedProjectId;
+
   const isEngaged = isControlsEngaged || isSolarTourActive || isSpeedRunActive;
 
-  // Keep Three.js GPU frameloop paused until approaching Station 3, and detach Pilot Mode if scrolling back up
+  // Subscribe to flightTelemetry (zero extra rAF loop); defer Three.js mount until p > 0.35
   useEffect(() => {
-    let rafId: number;
     let lastInView = false;
+    let mountedSolar = false;
 
-    const syncFlightPresence = () => {
-      rafId = requestAnimationFrame(syncFlightPresence);
-      const p = flightTelemetry.progress;
-      const inApproachZone = p > 0.56 || flightTelemetry.rawProgress > 0.56;
+    return subscribeFlightTelemetry((state) => {
+      const p = state.progress;
+      const inApproachZone = p > 0.56 || state.rawProgress > 0.56;
       approachProgressRef.current = getSolarApproachProgress(p);
+
+      if (!mountedSolar && (p > 0.35 || state.rawProgress > 0.35)) {
+        mountedSolar = true;
+        setShouldMountSolar(true);
+      }
 
       if (inApproachZone !== lastInView) {
         lastInView = inApproachZone;
         setIsCanvasInView(inApproachZone);
       }
 
-      if (p < 0.72 && isControlsEngaged && !selectedProjectId) {
+      if (p < 0.72 && isControlsEngagedRef.current && !selectedProjectIdRef.current) {
         setIsControlsEngaged(false);
       }
-    };
+    });
+  }, []);
 
-    rafId = requestAnimationFrame(syncFlightPresence);
-    return () => cancelAnimationFrame(rafId);
-  }, [isControlsEngaged, selectedProjectId]);
+  // Pre-warm immediately while the initial preloader curtain is up so WebGL context,
+  // moon atlas, and async shader compilation finish before the user enters the site.
+  useEffect(() => {
+    if (shouldMountSolar) return;
+    let cancelled = false;
+
+    void loadPlanetarySolarSystem().then(() => {
+      if (!cancelled) setShouldMountSolar(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldMountSolar]);
 
   // Auto-fly straight to the Solar System whenever ARIA Cadet launches a tour, speed run, or project focus
   useEffect(() => {
     if (isSolarTourActive || isSpeedRunActive) {
+      setShouldMountSolar(true);
       if (flightTelemetry.rawProgress < 0.88) {
         scrollToFlightProgress(FLIGHT_STOPS.SOLAR_ARRIVAL, "smooth");
       }
@@ -161,16 +188,18 @@ export const ProjectWebGraph = forwardRef<HTMLElement>(function ProjectWebGraph(
           isEngaged ? "pointer-events-auto" : "pointer-events-none"
         }`}
       >
-        <PlanetarySolarSystem
-          onSelectProject={(id) => {
-            playSelectSound();
-            playTransitionSound();
-            setSelectedProjectId(id);
-          }}
-          isInteractive={isEngaged}
-          isInView={isCanvasInView || isSolarTourActive || isSpeedRunActive}
-          approachProgressRef={approachProgressRef}
-        />
+        {shouldMountSolar && (
+          <PlanetarySolarSystem
+            onSelectProject={(id) => {
+              playSelectSound();
+              playTransitionSound();
+              setSelectedProjectId(id);
+            }}
+            isInteractive={isEngaged}
+            isInView={isCanvasInView || isSolarTourActive || isSpeedRunActive}
+            approachProgressRef={approachProgressRef}
+          />
+        )}
       </div>
 
       {/* ── Soft Top Atmospheric Scrim for Legible Header Chrome ── */}
@@ -201,7 +230,7 @@ export const ProjectWebGraph = forwardRef<HTMLElement>(function ProjectWebGraph(
               {/* Crisp 2px Sliding Bottom Indicator */}
               <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute bottom-[-1px] left-0 w-1/2 h-[2px] transition-all duration-200 ease-out ${
+                className={`pointer-events-none absolute bottom-[-1px] left-0 w-1/2 h-[2px] transition-[transform,background-color] duration-200 ease-out ${
                   isControlsEngaged
                     ? "translate-x-full bg-starlight-gold shadow-[0_0_10px_rgba(251,191,36,0.45)]"
                     : "translate-x-0 bg-white"
@@ -215,7 +244,7 @@ export const ProjectWebGraph = forwardRef<HTMLElement>(function ProjectWebGraph(
                 onMouseEnter={() => {
                   if (isControlsEngaged) playHoverSound();
                 }}
-                className={`relative z-10 inline-flex items-center justify-center min-w-[84px] min-h-[40px] px-4 font-mono text-xs font-medium tracking-wide transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60 ${
+                className={`relative z-10 inline-flex items-center justify-center min-w-[84px] min-h-[44px] px-4 font-mono text-xs font-medium tracking-wide transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60 ${
                   !isControlsEngaged
                     ? "text-white"
                     : "text-slate-400 hover:text-slate-200"
@@ -231,7 +260,7 @@ export const ProjectWebGraph = forwardRef<HTMLElement>(function ProjectWebGraph(
                 onMouseEnter={() => {
                   if (!isControlsEngaged) playHoverSound();
                 }}
-                className={`relative z-10 inline-flex items-center justify-center min-w-[84px] min-h-[40px] px-4 font-mono text-xs font-medium tracking-wide transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-starlight-gold/75 ${
+                className={`relative z-10 inline-flex items-center justify-center min-w-[84px] min-h-[44px] px-4 font-mono text-xs font-medium tracking-wide transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-starlight-gold/75 ${
                   isControlsEngaged
                     ? "text-starlight-gold"
                     : "text-slate-400 hover:text-slate-200"
@@ -250,7 +279,7 @@ export const ProjectWebGraph = forwardRef<HTMLElement>(function ProjectWebGraph(
                 <button
                   type="button"
                   onClick={handleDetachControls}
-                  className="text-slate-400 hover:text-white underline underline-offset-4 decoration-white/25 hover:decoration-white/70 transition-colors cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-2 -my-1 text-slate-400 hover:text-white underline underline-offset-4 decoration-white/25 hover:decoration-white/70 transition-colors cursor-pointer"
                 >
                   Esc
                 </button>
